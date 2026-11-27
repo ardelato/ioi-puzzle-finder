@@ -14,6 +14,14 @@
   The package shrinks from 39 MB to 15 MB.
 - Map pin hover labels now separate their parts with hyphens instead of
   vertical bars, for example "Logic Grid #4 - Static - Location".
+- Do less in the background. The compass finds random-spot puzzles with
+  direct lookups and rests when nothing has changed, and its background work
+  pauses while it's hidden and the map is closed. It no longer rescans while
+  you stand still. The map stops recounting zones and searching for the
+  compass several times a second, and settings are saved once a change
+  settles instead of on every click.
+- A random-spot puzzle that spawns can take a few seconds longer to appear on
+  the compass and map.
 
 ## 0.2.0 (2026-11-25)
 
