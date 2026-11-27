@@ -225,8 +225,11 @@ CheckRadarHud(str_contains($load, '"Value":"' . RadarSettingsCatalogKey() . '"')
     'Loading must drop masks from another catalog, keep defaults for unknown keys, and leave the revision untouched.');
 CheckRadarHud($radarExports['OnInitialized']->ScriptBytecode[0]->StackNode === $exportIndex('SSRadarLoadSettings'), 'Settings must load before the first view is applied.');
 foreach ($radarManifest['settings']['savedBy'] as $writer) {
-    CheckRadarHud(str_contains($codeOf($writer), '"StackNode":' . $exportIndex('SSRadarSaveSettings') . ','), "{$writer} must save the settings.");
+    // Frequent changes ask for a save a second later; rebinding saves at once.
+    CheckRadarHud(str_contains($codeOf($writer), '"StackNode":' . $exportIndex('SSRadarSaveSettings') . ',') || str_contains($codeOf($writer), '"StackNode":' . $exportIndex('SSRadarRequestSave') . ','), "{$writer} must save the settings.");
 }
+CheckRadarHud(str_contains($codeOf('SSRadarTick'), '"StackNode":' . $exportIndex('SSRadarSaveSettings') . ',') && str_contains($codeOf('Destruct'), '"StackNode":' . $exportIndex('SSRadarSaveSettings') . ','),
+    'A requested save must be written by the tick, and flushed when the compass goes away.');
 $settingsClassImport = $importNamed(RADAR_SETTINGS_CLASS, 'BlueprintGeneratedClass');
 CheckRadarHud($outerName($settingsClassImport) === RADAR_SETTINGS_PACKAGE, 'The radar must use the settings SaveGame class.');
 $settingsAsset = BuildRadarSettingsAsset($radarBase);

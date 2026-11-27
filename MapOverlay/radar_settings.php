@@ -86,7 +86,12 @@ function AddRadarSettingsFunctions(RadarWidgetBuilder $b, array $actions): void
         $code = [...$code, $let('InputMapping', $state('SSRadarKey' . $action)), $let('InputKey', $member('InputActionKeyMapping', 'Key', $l('InputMapping'))),
             FilterExpr('Let', ['Value' => FilterPointer($settings, 'Key' . $action), 'Variable' => $field($l('Store'), 'Key' . $action), 'Expression' => $member('Key', 'KeyName', $l('InputKey'))])];
     }
-    $code = [...$code, $setBool('SSRadarSettingsSaved', $b->call('GameplayStatics', 'SaveGameToSlot', [$l('Store'), $str(RADAR_SETTINGS_SLOT), $i(0)])), ['label' => 'Done']];
+    // A failed write stays pending and is retried 5 s later.
+    $code = [...$code, $setBool('SSRadarSettingsSaved', $b->call('GameplayStatics', 'SaveGameToSlot', [$l('Store'), $str(RADAR_SETTINGS_SLOT), $i(0)])),
+        $unless($state('SSRadarSettingsSaved'), 'Failed'), $setBool('SSRadarSavePending', $bool(false)), $jump('Done'),
+        ['label' => 'Failed'], $setBool('SSRadarSavePending', $bool(true)),
+        $set('SSRadarSaveAt', $math('Add_FloatFloat', $b->call('KismetSystemLibrary', 'GetGameTimeInSeconds', [FilterExpr('Self')]), FilterExpr('FloatConst', ['Value' => 5.0]))),
+        ['label' => 'Done']];
     $b->define('SSRadarSaveSettings', [], ['Store' => 'Object', 'InputMapping' => 'Struct', 'InputKey' => 'Struct'], $code);
 
     // Fields are written directly: loading is not a change, so the revision stays 0 and a map
@@ -154,7 +159,12 @@ function AddRadarSettingsFunctions(RadarWidgetBuilder $b, array $actions): void
     [$l] = $locals($b->functions['SSRadarSetHideDone']);
     $b->define('SSRadarSetHideDone', ['HideDone' => 'Bool'], [], [
         $unless($math('Not_PreBool', $math('EqualEqual_BoolBool', $state('SSRadarHideDone'), $l('HideDone'))), 'Done'),
-        $setBool('SSRadarHideDone', $l('HideDone')), $localCall('SSRadarSaveSettings'), ['label' => 'Done']]);
+        $setBool('SSRadarHideDone', $l('HideDone')), $localCall('SSRadarRequestSave'), ['label' => 'Done']]);
+
+    // Ask for a save a second from now; SSRadarTick writes it, Destruct flushes it.
+    $b->define('SSRadarRequestSave', [], [], [
+        $setBool('SSRadarSavePending', $bool(true)),
+        $set('SSRadarSaveAt', $math('Add_FloatFloat', $b->call('KismetSystemLibrary', 'GetGameTimeInSeconds', [FilterExpr('Self')]), FilterExpr('FloatConst', ['Value' => 1.0])))]);
 }
 
 function BuildRadarSettingsAsset(object $base): object

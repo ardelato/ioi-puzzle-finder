@@ -444,6 +444,8 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     }
     // Map-only option kept here so the radar is the single writer of the settings slot.
     $b->scalar('Bool', 'SSRadarHideDone', 0);
+    $b->scalar('Bool', 'SSRadarSavePending', 0);
+    $b->scalar('Float', 'SSRadarSaveAt', 0);
     // Rebinding reports the action that gave up its key (-1: none); load/save report their outcome.
     $b->scalar('Int', 'SSRadarRebindSwap', -1);
     $b->scalar('Bool', 'SSRadarSettingsLoaded', 0);
@@ -495,7 +497,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     }
     foreach (['SSRadarSetSelection', 'SSRadarSetView', 'SSRadarApplyView', 'SSRadarChangeZoom', 'SSRadarCycleSize', 'SSRadarToggleEnabled', 'SSRadarIsSolved', 'SSRadarAcknowledgeMapProgress', 'SSRadarSetMapWidget',
         'SSRadarRefreshAvailability', 'SSRadarIsPuzzleAvailable', 'SSRadarRefreshSites', 'SSRadarSitePuzzle', 'SSRadarIsSiteLive', 'SSRadarRefreshPentadFocus', 'SSRadarIsPentadRelicVisible', 'SSRadarMatchesPentadFocus', 'SSRadarHandleShortcut', ...array_values($inputCallbacks),
-        'SSRadarLoadSettings', 'SSRadarSaveSettings', 'SSRadarRegisterKeys', 'SSRadarRebind', 'SSRadarResetKeys', 'SSRadarSetHideDone', 'SSRadarApplyIcon', 'SSRadarStartScan', 'SSRadarScan', 'SSRadarRender', 'SSRadarRenderMarkers', 'SSRadarInitMaze', 'SSRadarRefreshMaze', 'SSRadarRenderMaze', 'SSRadarUpdate', 'SSRadarTick', 'OnInitialized', 'Construct', 'Destruct'] as $fn) { $b->reserve($fn); }
+        'SSRadarLoadSettings', 'SSRadarSaveSettings', 'SSRadarRequestSave', 'SSRadarRegisterKeys', 'SSRadarRebind', 'SSRadarResetKeys', 'SSRadarSetHideDone', 'SSRadarApplyIcon', 'SSRadarStartScan', 'SSRadarScan', 'SSRadarRender', 'SSRadarRenderMarkers', 'SSRadarInitMaze', 'SSRadarRefreshMaze', 'SSRadarRenderMaze', 'SSRadarUpdate', 'SSRadarTick', 'OnInitialized', 'Construct', 'Destruct'] as $fn) { $b->reserve($fn); }
     $specialCompletion = AddRadarSpecialCompletion($b, $index['specialCompletions'] ?? []);
     $makeVec = static fn(object $x, object $y): object => $math('MakeVector2D', $x, $y);
     $labelText = static fn(string $n, string $text): object => $b->method($state($n), 'TextBlock', 'SetText', [$b->call('KismetTextLibrary', 'Conv_StringToText', [FilterExpr('StringConst', ['Value' => $text])])]);
@@ -737,7 +739,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $unless($math('BooleanAND', $math('EqualEqual_IntInt', $state('SSRadarSelectedMask'), $p('SelectedMask')), $math('BooleanAND', $math('EqualEqual_BoolBool', $state('SSRadarIncludeSites'), $p('IncludeSites')), $math('EqualEqual_BoolBool', $state('SSRadarEnabled'), $p('Enabled')))), 'Changed'),
         FilterExpr('Return', ['ReturnExpression' => FilterExpr('Nothing')]), ['label' => 'Changed'], $set('SSRadarSelectedMask', $p('SelectedMask')), $setBool('SSRadarIncludeSites', $p('IncludeSites')), $setBool('SSRadarEnabled', $p('Enabled')),
         ...$clear, $revise(), ...array_map(static fn(int $pin): object => $set('SSRadarPinType' . $pin, $i(-1)), range(0, 23)), $localCall('SSRadarApplyIcon'),
-        $localCall('SSRadarSaveSettings'),
+        $localCall('SSRadarRequestSave'),
     ]);
     $fn = $b->functions['SSRadarSetView'];
     $p = static fn(string $n): object => FilterVariable($fn, $n);
@@ -746,7 +748,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $letView('Zoom', $math('Max', $i(0), $math('Min', $i(3), $p('ZoomIndex')))), $letView('Size', $math('Max', $i(0), $math('Min', $i(2), $p('SizeIndex')))),
         $unless($math('BooleanOR', $math('NotEqual_IntInt', $p('Zoom'), $state('SSRadarZoomIndex')), $math('NotEqual_IntInt', $p('Size'), $state('SSRadarSizeIndex'))), 'Done'),
         $unless($math('NotEqual_IntInt', $p('Zoom'), $state('SSRadarZoomIndex')), 'Size'), ...unserialize(serialize($clear)),
-        ['label' => 'Size'], $set('SSRadarZoomIndex', $p('Zoom')), $set('SSRadarSizeIndex', $p('Size')), $revise(), $localCall('SSRadarApplyView'), $localCall('SSRadarSaveSettings'), ['label' => 'Done'],
+        ['label' => 'Size'], $set('SSRadarZoomIndex', $p('Zoom')), $set('SSRadarSizeIndex', $p('Size')), $revise(), $localCall('SSRadarApplyView'), $localCall('SSRadarRequestSave'), ['label' => 'Done'],
     ]);
     $view = [$b->method(FilterExpr('Self'), 'Widget', 'SetRenderTransformPivot', [$makeVec($f(0), $f(1))])];
     foreach ([5000, 10000, 20000, 40000] as $zoom => $radius) {
@@ -1141,7 +1143,10 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $l = static fn(string $n): object => FilterVariable($fn, $n);
     $let = static fn(string $n, object $e): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $l($n), 'Expression' => $e]);
     $component = static fn(string $local, string $struct, string $member): object => FilterExpr('StructMemberContext', ['StructMemberExpression' => FilterPointer($b->native[$struct], $member), 'StructExpression' => $l($local)]);
-    $tick = [$localCall('SSRadarCountStep'), $let('Player', FilterExpr('DynamicCast', ['ClassPtr' => $b->native['SophiaCharacter'], 'TargetExpression' => $b->call('GameplayStatics', 'GetPlayerCharacter', [FilterExpr('Self'), $i(0)])])),
+    $tick = [$localCall('SSRadarCountStep'),
+        // Settings changes are written once they've been quiet for a second, not on every click.
+        $unless($math('BooleanAND', $state('SSRadarSavePending'), $math('GreaterEqual_FloatFloat', $b->call('KismetSystemLibrary', 'GetGameTimeInSeconds', [FilterExpr('Self')]), $state('SSRadarSaveAt'))), 'Saved'),
+        $localCall('SSRadarSaveSettings'), ['label' => 'Saved'], $let('Player', FilterExpr('DynamicCast', ['ClassPtr' => $b->native['SophiaCharacter'], 'TargetExpression' => $b->call('GameplayStatics', 'GetPlayerCharacter', [FilterExpr('Self'), $i(0)])])),
         $unless($b->call('KismetSystemLibrary', 'IsValid', [$l('Player')]), 'Invalid'),
         $unless($math('NotEqual_ObjectObject', $l('Player'), $state('SSRadarProgressPlayer')), 'SamePlayer'),
         $setBool('SSRadarDirty', $bool(true)), $setBool('SSRadarScanActive', $bool(false)),
@@ -1175,7 +1180,8 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         }
         $b->define($event, [], ['Timer' => 'Struct'], $events, $event);
     }
-    $b->define('Destruct', [], [], [$b->method(FilterExpr('Self'), 'UserWidget', 'StopListeningForAllInputActions'), $b->call('KismetSystemLibrary', 'K2_ClearTimer', [FilterExpr('Self'), FilterExpr('StringConst', ['Value' => 'SSRadarTick'])])], 'Destruct');
+    $b->define('Destruct', [], [], [$unless($state('SSRadarSavePending'), 'Flushed'), $localCall('SSRadarSaveSettings'), ['label' => 'Flushed'],
+        $b->method(FilterExpr('Self'), 'UserWidget', 'StopListeningForAllInputActions'), $b->call('KismetSystemLibrary', 'K2_ClearTimer', [FilterExpr('Self'), FilterExpr('StringConst', ['Value' => 'SSRadarTick'])])], 'Destruct');
     return [$b->finish(), ['assetPackage' => '/Game/SaveStats/WBP_SSOverlayRadar', 'className' => 'WBP_SSOverlayRadar_C',
         'radiusCm' => 10000, 'radiusPresetsCm' => [5000, 10000, 20000, 40000], 'sizePresets' => [1, 1.25, 1.5], 'defaultSize' => 1.25,
         'shortcuts' => array_combine(array_map('lcfirst', array_keys($shortcutActions)), array_column($shortcutActions, 1)),
