@@ -404,7 +404,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $bool = static fn(bool $value): object => FilterExpr($value ? 'True' : 'False');
     $b->scalar('Int', 'SSRadarSelectedMask', 0);
     foreach (['SSRadarIncludeSites' => false, 'SSRadarEnabled' => true, 'SSRadarDirty' => true, 'SSRadarScanActive' => false,
-        'SSRadarProgressAvailable' => false, 'SSRadarMapProgressDirty' => true] as $n => $v) { $b->scalar('Bool', $n, $v ? 1 : 0); }
+        'SSRadarProgressAvailable' => false, 'SSRadarMapProgressDirty' => true, 'SSRadarMapOpen' => false] as $n => $v) { $b->scalar('Bool', $n, $v ? 1 : 0); }
     foreach (range(1, 5) as $relic) { $b->scalar('Bool', 'SSRadarPentadFound' . $relic, 0); }
     $b->scalar('Bool', 'SSRadarAvailabilityReady', 0);
     $b->objectField('SSRadarAvailabilitySource', $b->native['PuzzleDatabase']);
@@ -1004,7 +1004,10 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $p = static fn(string $n): object => FilterVariable($fn, $n);
     $let = static fn(string $n, object $e): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $p($n), 'Expression' => $e]);
     $distanceSquared = static fn(object $x, object $y): object => $math('Add_FloatFloat', $math('Multiply_FloatFloat', $x, $x), $math('Multiply_FloatFloat', $y, $y));
-    $update = [$set('SSRadarVisitedLastUpdate', $i(0)), $localCall('SSRadarRefreshPentadFocus'), $localCall('SSRadarRefreshAvailability'), $localCall('SSRadarRefreshSites'),
+    $update = [$set('SSRadarVisitedLastUpdate', $i(0)),
+        // Background refreshes serve the visible compass and the open map only.
+        $unless($math('BooleanOR', $math('BooleanAND', $state('SSRadarEnabled'), $math('Not_PreBool', $p('MenuHidden'))), $state('SSRadarMapOpen')), 'Refreshed'),
+        $localCall('SSRadarRefreshPentadFocus'), $localCall('SSRadarRefreshAvailability'), $localCall('SSRadarRefreshSites'), ['label' => 'Refreshed'],
         $unless($math('BooleanAND', $state('SSRadarEnabled'), $math('Not_PreBool', $p('MenuHidden'))), 'Hidden'),
         FilterExpr('LetBool', ['VariableExpression' => $p('Teleported'), 'AssignmentExpression' => $math('Greater_FloatFloat', $distanceSquared($math('Subtract_FloatFloat', $p('PlayerX'), $state('SSRadarPlayerX')), $math('Subtract_FloatFloat', $p('PlayerY'), $state('SSRadarPlayerY'))), $f(25000000))]),
         $set('SSRadarPlayerX', $p('PlayerX')), $set('SSRadarPlayerY', $p('PlayerY')), $set('SSRadarPlayerZ', $p('PlayerZ')), $set('SSRadarYaw', $p('HeadingYaw')),
@@ -1133,6 +1136,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $setBool('SSRadarDirty', $bool(true)), $setBool('SSRadarScanActive', $bool(false)),
         ['label' => 'SamePlayer'], $set('SSRadarProgressPlayer', $l('Player')),
         FilterExpr('LetBool', ['VariableExpression' => $l('MapVisible'), 'AssignmentExpression' => $b->method($l('Player'), 'SophiaCharacter', 'IsMapMenuVisible', [], FilterPointer($fn, 'MapVisible'))]),
+        $setBool('SSRadarMapOpen', $l('MapVisible')),
         $unless($math('Not_PreBool', $l('MapVisible')), 'MapOpen'), $setBool('SSRadarMapProgressDirty', $bool(true)),
         $unless($b->call('KismetSystemLibrary', 'IsValid', [$state('SSRadarMapWidget')]), 'MapOpen'),
         RadarContext($state('SSRadarMapWidget'), FilterExpr('VirtualFunction', ['VirtualFunctionName' => 'SSOverlayDropPins', 'Parameters' => []])),
