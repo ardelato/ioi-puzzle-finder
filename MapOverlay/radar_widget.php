@@ -1053,6 +1053,8 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     foreach (['SSRadarCountZeros', 'SSRadarCountLeft', 'SSRadarCountTotal', 'SSRadarCountWorkLeft', 'SSRadarCountWorkTotal'] as $n) { $b->arrayField('Int', $n, array_fill(0, 31, 0)); }
     foreach (['SSRadarCountZone' => 0, 'SSRadarCountRevision' => 0, 'SSRadarCountRequestZone' => 0, 'SSRadarCountWanted' => 0, 'SSRadarCountPassZone' => 0, 'SSRadarCountCursor' => 0, 'SSRadarCountEnd' => 0] as $n => $v) { $b->scalar('Int', $n, $v); }
     $b->scalar('Bool', 'SSRadarCountHubReady', 0);
+    // A finished pass waits before recounting the same zone (game seconds); a new zone counts at once.
+    $b->scalar('Float', 'SSRadarCountRestUntil', 0);
     $b->arrayField('Object', 'SSRadarCountActive', []);
     $b->class->LoadedProperties[array_key_last($b->class->LoadedProperties)]->Inner->PropertyClass = $b->native['PuzzleData'];
     $b->reserve('SSRadarRequestCounts');
@@ -1064,7 +1066,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $set('SSRadarCountPassZone', $i(0)), ['label' => 'Wanted'],
         $set('SSRadarCountWanted', $i(40)),
         $unless($math('NotEqual_IntInt', FilterVariable($fn, 'Zone'), $state('SSRadarCountRequestZone')), 'Done'),
-        $set('SSRadarCountRequestZone', FilterVariable($fn, 'Zone')), $set('SSRadarCountPassZone', $i(0)), ['label' => 'Done'],
+        $set('SSRadarCountRequestZone', FilterVariable($fn, 'Zone')), $set('SSRadarCountPassZone', $i(0)), $set('SSRadarCountRestUntil', $f(0)), ['label' => 'Done'],
     ]);
     $fn = $b->functions['SSRadarCountStep'];
     $c = static fn(string $n): object => FilterVariable($fn, $n);
@@ -1100,6 +1102,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $unless($math('Greater_IntInt', $state('SSRadarCountWanted'), $i(0)), 'Done'),
         $set('SSRadarCountWanted', $math('Subtract_IntInt', $state('SSRadarCountWanted'), $i(1))),
         $unless($math('EqualEqual_IntInt', $state('SSRadarCountPassZone'), $i(0)), 'Work'),
+        $unless($math('GreaterEqual_FloatFloat', $b->call('KismetSystemLibrary', 'GetGameTimeInSeconds', [FilterExpr('Self')]), $state('SSRadarCountRestUntil')), 'Done'),
         ...$start,
         ['label' => 'Work'], $clet('Visited', $i(0)), ['label' => 'Loop'],
         $unless($math('Less_IntInt', $state('SSRadarCountCursor'), $state('SSRadarCountEnd')), 'Publish'),
@@ -1119,7 +1122,8 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         ['label' => 'Publish'],
         $set('SSRadarCountLeft', $state('SSRadarCountWorkLeft')), $set('SSRadarCountTotal', $state('SSRadarCountWorkTotal')),
         $set('SSRadarCountZone', $state('SSRadarCountPassZone')), $set('SSRadarCountRevision', $math('Add_IntInt', $state('SSRadarCountRevision'), $i(1))),
-        $set('SSRadarCountPassZone', $i(0)), ['label' => 'Done'],
+        $set('SSRadarCountPassZone', $i(0)),
+        $set('SSRadarCountRestUntil', $math('Add_FloatFloat', $b->call('KismetSystemLibrary', 'GetGameTimeInSeconds', [FilterExpr('Self')]), $f(2))), ['label' => 'Done'],
     ]);
     foreach ($b->asset->Exports[$fn - 1]->LoadedProperties as $property) {
         if ($property->Name === 'Source') { $property->PropertyClass = $b->native['PuzzleDatabase']; }
