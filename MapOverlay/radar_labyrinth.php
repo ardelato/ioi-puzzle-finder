@@ -26,7 +26,13 @@ const RADAR_LABYRINTH_MARKS = 12;
 const RADAR_LABYRINTH_HOLES = 36;
 const RADAR_LABYRINTH_INT_TABLES = ['MazeBoxStart', 'MazeBoxEnd', 'MazeFloorStart', 'MazeFloorEnd', 'FloorWallStart', 'FloorWallEnd', 'FloorHoleStart', 'FloorHoleEnd',
     'FloorMarkStart', 'FloorMarkEnd', 'WallKind', 'MarkKind', 'MazePid'];
+/** Compass ticks (0.1 s) between searches for a labyrinth to draw. */
 const RADAR_LABYRINTH_REBUILD_TICKS = 20;
+/**
+ * Compass ticks between rebuilds of an unchanged floor, in case the maze regenerated in place
+ * with the same wall count. A new maze, floor or wall count rebuilds at once.
+ */
+const RADAR_LABYRINTH_REFRESH_TICKS = 100;
 
 /** Flatten baked handmade layouts into parallel arrays for the widget. */
 function RadarLabyrinthTables(array $layouts): array
@@ -251,7 +257,7 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
         ...$instances('clearWallInstancedStaticMesh', 'CountedClear'), ...$instances('opaqueWallInstancedStaticMesh', 'CountedOpaque'),
         // Rebuild on a new maze, floor or wall set, and periodically in case the maze regenerated in place.
         $unless($math('BooleanOR', $math('BooleanOR', $math('NotEqual_ObjectObject', $l('Maze'), $state('SSRadarMaze')), $math('NotEqual_IntInt', $l('Floor'), $state('SSRadarMazeFloor'))),
-            $math('BooleanOR', $math('NotEqual_IntInt', $l('Count'), $state('SSRadarMazeInstances')), $math('GreaterEqual_IntInt', $state('SSRadarMazeAge'), $i(RADAR_LABYRINTH_REBUILD_TICKS)))), 'Fresh'),
+            $math('BooleanOR', $math('NotEqual_IntInt', $l('Count'), $state('SSRadarMazeInstances')), $math('GreaterEqual_IntInt', $state('SSRadarMazeAge'), $i(RADAR_LABYRINTH_REFRESH_TICKS)))), 'Fresh'),
         ...$clearArrays,
         $set('SSRadarMaze', $l('Maze')), $set('SSRadarMazeFloor', $l('Floor')), $set('SSRadarMazeFloors', $l('Floors')), $set('SSRadarMazeInstances', $l('Count')), $set('SSRadarMazeSlot', $i(-1)),
         $set('SSRadarMazeAge', $i(0)),
@@ -505,6 +511,6 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
         'holes' => 'cells of the current floor (above ground) with no ceilingInstancedStaticMesh instance at (floor - 0.5) * cell height; drawn as red squares beneath walls',
         'holePool' => RADAR_LABYRINTH_HOLES,
         'viewRadius' => 'twice the maze half-diagonal while active; radar zoom otherwise', 'wallPool' => RADAR_LABYRINTH_WALLS, 'markerPool' => RADAR_LABYRINTH_MARKS,
-        'rebuildEveryTicks' => RADAR_LABYRINTH_REBUILD_TICKS, 'shownWithoutSelectedTypes' => true,
+        'searchEveryTicks' => RADAR_LABYRINTH_REBUILD_TICKS, 'rebuildEveryTicks' => RADAR_LABYRINTH_REFRESH_TICKS, 'shownWithoutSelectedTypes' => true,
         'handmade' => ['source' => 'build-time bake (labyrinth_bake.php)', 'tables' => 'SSRadarHm*', 'selection' => 'first baked maze whose oriented bounding volumes contain the player; highest baked floor at or below the player', 'slotField' => 'SSRadarMazeSlot']];
 }
