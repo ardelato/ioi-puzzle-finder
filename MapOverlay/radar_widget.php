@@ -740,6 +740,8 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $b->define('SSRadarSetSelection', ['SelectedMask' => 'Int', 'IncludeSites' => 'Bool', 'Enabled' => 'Bool'], [], [
         $unless($math('BooleanAND', $math('EqualEqual_IntInt', $state('SSRadarSelectedMask'), $p('SelectedMask')), $math('BooleanAND', $math('EqualEqual_BoolBool', $state('SSRadarIncludeSites'), $p('IncludeSites')), $math('EqualEqual_BoolBool', $state('SSRadarEnabled'), $p('Enabled')))), 'Changed'),
         FilterExpr('Return', ['ReturnExpression' => FilterExpr('Nothing')]), ['label' => 'Changed'], $set('SSRadarSelectedMask', $p('SelectedMask')), $setBool('SSRadarIncludeSites', $p('IncludeSites')), $setBool('SSRadarEnabled', $p('Enabled')),
+        // The counts depend on the daily switch: start a fresh pass at once.
+        $set('SSRadarCountPassZone', $i(0)), $set('SSRadarCountRestUntil', $f(0)),
         ...$clear, $revise(), ...array_map(static fn(int $pin): object => $set('SSRadarPinType' . $pin, $i(-1)), range(0, 23)), $localCall('SSRadarApplyIcon'),
         $localCall('SSRadarRequestSave'),
     ]);
@@ -1055,6 +1057,11 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $key = $index['typeKeys'][$pointTypes[$point]];
         $countRows[$zone . ':' . $key . ':' . $pid] = [$zone, OverlayCatalogSlot($key), $pid, $index['hubAvailabilityZones'][$point] > 0 ? 1 : 0];
     }
+    // Random-spot daily puzzles have no pin of their own; they count while the game has them out.
+    foreach ($index['randomSpotCount'] ?? [] as [$zone, $key, $pid]) {
+        if ($zone <= 0 || $zone >= 16) { continue; }
+        $countRows[$zone . ':' . $key . ':' . $pid] = [$zone, OverlayCatalogSlot($key), $pid, 2];
+    }
     usort($countRows, static fn(array $a, array $b): int => [$a[0], $a[1], $a[2]] <=> [$b[0], $b[1], $b[2]]);
     $zoneStart = array_fill(0, 17, 0);
     foreach ($countRows as [$zone]) { $zoneStart[$zone + 1]++; }
@@ -1104,7 +1111,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $setBool('SSRadarCountHubReady', $bool(true)),
         $clet('ZoneByte', $math('Conv_IntToByte', $state('SSRadarCountPassZone')))];
     foreach ($hubTypeKeys as $key) {
-        // Every Hub-capable type, selected or not: counts cover the whole zone.
+        // Every fixed-spot daily type, selected or not: counts cover the whole zone.
         array_push($start,
             $clet('Part', $b->method($c('Source'), 'PuzzleDatabase', 'GetAllActiveSandboxPuzzleDataOfTypeInZone', [FilterExpr('StringConst', ['Value' => $key]), $c('ZoneByte'), $bool(true)], FilterPointer($fn, 'Part'))),
             $unless($math('Not_PreBool', $array('Array_Contains', $c('Part'), FilterExpr('ObjectConst', ['Value' => 0]))), 'HubUnknown'),
@@ -1125,7 +1132,13 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $array('Array_Get', $state('SSRadarCountHub'), $state('SSRadarCountCursor'), $c('Hub')),
         $set('SSRadarCountCursor', $math('Add_IntInt', $state('SSRadarCountCursor'), $i(1))), $clet('Visited', $math('Add_IntInt', $c('Visited'), $i(1))),
         $unless($math('Greater_IntInt', $c('Hub'), $i(0)), 'Count'),
-        // Hub puzzles count only while the game has them active.
+        // Daily (Hub) puzzles count only while daily puzzles are on and the game has them active.
+        $unless($state('SSRadarIncludeSites'), 'Loop'),
+        // A random-spot one counts once the compass has matched it to a spot, as its pin shows then:
+        // the game's active list can hold one no spot is known for, which no pin could show.
+        $unless($math('EqualEqual_IntInt', $c('Hub'), $i(2)), 'FixedSpot'),
+        $unless($array('Array_Contains', $state('SSRadarSiteOccupant'), $c('Id')), 'Loop'), $jump('Count'),
+        ['label' => 'FixedSpot'],
         $unless($state('SSRadarCountHubReady'), 'Loop'),
         $clet('Data', $b->call('SophiaGameplayStatics', 'GetPuzzleData', [FilterExpr('Self'), $c('Id')])),
         $unless($array('Array_Contains', $state('SSRadarCountActive'), $c('Data')), 'Loop'),

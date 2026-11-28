@@ -241,7 +241,10 @@ function BuildRadarLiveSites(array $points, array $typeKeys, array $randomSpotHu
         'siteOriginCellX' => $originX, 'siteOriginCellY' => $originY, 'siteWidth' => $width, 'siteHeight' => $height,
         'siteX' => $x, 'siteY' => $y, 'siteZ' => $z, 'siteTypeBits' => $bits,
         'siteLookupKeys' => array_column($lookup, 0), 'siteLookupNumbers' => array_column($lookup, 1),
-        'liveIds' => array_keys($live), 'liveTypes' => array_values($live)];
+        'liveIds' => array_keys($live), 'liveTypes' => array_values($live),
+        // Every random-spot daily puzzle by zone and type, for the map's counts.
+        'randomSpotCount' => array_values(array_filter(array_map(static fn(array $row): array => [(int)($row['zone'] ?? 0), (string)($row['ptype'] ?? ''), (int)$row['pid']], $randomSpotHub),
+            static fn(array $row): bool => $row[0] > 0 && in_array($row[1], $typeKeys, true)))];
 }
 
 /**

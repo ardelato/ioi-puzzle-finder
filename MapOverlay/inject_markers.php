@@ -194,7 +194,7 @@ function OverlayRandomSpotHubTable(object $document): array
             throw new RuntimeException('Unlocated puzzles require a matching positive int32 pid.');
         }
         if (!isset($types[$record->ptype]) || $record->ptype === 'spawnSite') { continue; }
-        $rows[$pid] = ['pid' => $pid, 'ptype' => $record->ptype];
+        $rows[$pid] = ['pid' => $pid, 'ptype' => $record->ptype, 'zone' => is_int($record->zoneIndex ?? null) ? $record->zoneIndex : 0];
     }
     ksort($rows, SORT_NUMERIC);
     return array_values($rows);

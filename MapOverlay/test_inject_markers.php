@@ -145,9 +145,9 @@ CheckOverlay($siteNumbers === ['site-0000000000000000' => 1, 'site-aaaaaaaaaaaaa
 $limitedSites = array_column(array_filter(ExpandOverlayMarkers($twoSites, 1), static fn(object $p): bool => isset($p->siteNumber)), 'siteNumber', 'siteId');
 CheckOverlay($limitedSites === ['site-0000000000000000' => 1], 'A smoke limit must keep the numbers of the sites it keeps.');
 $unlocatedDocument = unserialize(serialize($multi));
-$unlocatedDocument->unlocated = (object)['12' => (object)['pid' => 12, 'ptype' => 'logicGrid', 'group' => 'hub'], '7' => (object)['pid' => 7, 'ptype' => 'match3', 'group' => 'hub'],
+$unlocatedDocument->unlocated = (object)['12' => (object)['pid' => 12, 'ptype' => 'logicGrid', 'group' => 'hub', 'zoneIndex' => 3], '7' => (object)['pid' => 7, 'ptype' => 'match3', 'group' => 'hub'],
     '9' => (object)['pid' => 9, 'ptype' => 'logicGrid', 'group' => 'static'], '15' => (object)['pid' => 15, 'group' => 'hub', 'reason' => 'missing_metadata']];
-CheckOverlay(OverlayRandomSpotHubTable($unlocatedDocument) === [['pid' => 7, 'ptype' => 'match3'], ['pid' => 12, 'ptype' => 'logicGrid']], 'The random-spot table lists unlocated Hub puzzles of known type, sorted by ID.');
+CheckOverlay(OverlayRandomSpotHubTable($unlocatedDocument) === [['pid' => 7, 'ptype' => 'match3', 'zone' => 0], ['pid' => 12, 'ptype' => 'logicGrid', 'zone' => 3]], 'The random-spot table lists unlocated Hub puzzles of known type and zone, sorted by ID.');
 CheckOverlay(count(ExpandOverlayMarkers($multi, 1)) === 2, 'Smoke limit must bound puzzle records and spawn sites separately.');
 $ordinary = unserialize(serialize($document));
 $ordinary->markers->{'100'}->locations[0]->label = '';
