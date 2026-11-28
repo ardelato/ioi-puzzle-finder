@@ -10,7 +10,7 @@ ordinary save backup before testing; no debug save or console command is needed.
   banners, quest panels and the map legend remain usable.
 - Open the **Puzzles** tab and tick several puzzle types, together and one at
   a time. Confirm each type's pins use its icon and **Clear** removes the
-  addon pins. Change zone on the map and check the list, the *solved / total*
+  addon pins. Change zone on the map and check the list, the *N left*
   counts and the pins follow it. Try the search box and **Hide completed**.
 - Scroll the puzzle list to both ends. The wheel should stay with the list
   while the pointer is over it, without zooming the world map.
@@ -37,11 +37,12 @@ ordinary save backup before testing; no debug save or console command is needed.
   one relic and check that only that relic disappears. Leave, complete or
   switch Pentads and check that focus changes correctly.
 - Collect lore and a monolith fragment and check their markers disappear.
-- Tick Logic Grid and switch on **Show random-spot puzzles**. After a few
-  seconds, dashed **?** circles should appear on the map only where a Logic
-  Grid is actually out, and the compass should show them with the Logic Grid
-  icon. Walk to one and check a puzzle is there; solve it and check both pins
-  go. Switch it off and check every **?** disappears.
+- Tick Logic Grid with **Show daily puzzles** on. After a few seconds, teal
+  Logic Grid pins should appear on the map only where one is actually out,
+  beside the gold ones that never move, and the compass should show them.
+  Walk to one and check a puzzle is there; solve it and check both pins go
+  and the row's count drops. Switch it off and check every teal pin goes and
+  the counts drop to the gold puzzles only.
 - Play in sparse and dense areas at several zoom levels. Report stutters or
   delayed compass updates with location and type; do not infer an FPS improvement
   solely from the engine regression tests.

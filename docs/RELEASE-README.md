@@ -34,7 +34,7 @@ the game and remove `ZZ_IOIPuzzleFinder_P.pak` from the `Paks` folder.
 
 The map legend has three tabs: **Legend** (the game's own), **Puzzles** and
 **Compass**. **Puzzles** lists the puzzle types in the zone selected on the map,
-with *solved / total* for each. Tick any number of types to pin them on the map;
+with how many are *left* for each. Tick any number of types to pin them on the map;
 hover a pin for its name and ID. Use the search box, **Clear** and **Hide
 completed** to manage the list.
 
@@ -61,10 +61,11 @@ puzzle. Up/down carets mark points more than 10 metres above or below you.
 
 Solved puzzle pins disappear from both views using live progress. Matchbox
 pairs disappear together. An active Hidden Pentad focuses the compass on its
-remaining relics. Only the Hub puzzles the game currently has active are shown.
-Turn on **Show random-spot puzzles** in the Puzzles tab to also pin rotating
-puzzles that land on a random spot each time, such as Logic Grids; they appear
-a few seconds later, only where one is out right now.
+remaining relics. **Show daily puzzles** (Puzzles tab, on to start with) pins
+the puzzles the game rotates on a daily timer, in teal, only while one is out
+and you haven't solved it; ones that land on a random spot, such as Logic Grids,
+appear a few seconds after the compass finds them. Switch it off to see and
+count only the puzzles that never move.
 Inside a Hub Crystal Labyrinth or the Vault of the Vitric, the compass draws the
 floor you are on.
 

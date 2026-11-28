@@ -45,9 +45,10 @@ more helpers are on the way.
   each with its own icon. **^** and **v** mark puzzles above or below you.
 - ✅ **Solved means gone.** Pins disappear as soon as the game counts a puzzle
   as solved. Rotating puzzles only show while the game has them out.
-- 🎲 **Random-spot puzzles too.** Some rotating puzzles, like Logic Grids, land
-  on a different spot each time. Switch on **Show random-spot puzzles** and
-  they're pinned where one actually is right now.
+- 🎲 **Daily puzzles too.** Many puzzles rotate on a daily timer, some at a
+  fixed spot, others, like Logic Grids, on a different spot each time. With
+  **Show daily puzzles** on they're pinned where one is out right now, in teal
+  so you can tell them from the gold puzzles that never move.
 - ⭐ **Hidden Pentad helper.** Start a Pentad and the compass shows just its
   remaining relics.
 - 🔷 **Crystal Labyrinth floors.** Inside a labyrinth, the compass draws the floor
@@ -154,17 +155,22 @@ The map legend in the lower right has three tabs: **Legend** (the game's own),
 
 **Puzzles** follows the zone selected on the map:
 
-- The header shows the zone and how many puzzles are left there.
-- The list shows the puzzle types found in that zone, sorted by name, with
-  *solved / total* for each, or *done* when nothing is left. Counts fill in
+- The header shows the zone and, at the end of its line, how many puzzles are
+  left to solve there.
+- The list shows the puzzle types found in that zone, sorted by name, with how
+  many are *left* at the end of each row. With daily puzzles on, that counts
+  the ones out right now; the number changes as they rotate. Counts fill in
   over a few seconds after opening the map or changing zone.
 - Type in the search box to narrow the list; **Clear** unticks everything.
 - **Hide completed** removes finished types from the list. Ticked types stay so
-  you can untick them.
-- **Show random-spot puzzles** also pins rotating puzzles that the game puts on
-  a random spot each time, such as Logic Grids. A pin appears only where a
-  puzzle of a ticked type is out right now, starting a few seconds after you
-  switch it on. On the map these pins are a dashed circle marked **?**.
+  you can untick them. A type with nothing left right now counts as completed;
+  it comes back by itself when a daily rotation brings more.
+- **Show daily puzzles** (on to start with) pins the puzzles the game rotates on
+  a daily timer, and counts them. They show in teal, with their type's icon,
+  only while the game has them out and you haven't solved them. Some sit at a
+  fixed spot; others, such as Logic Grids, land on a random spot each time and
+  appear a few seconds after the compass finds them. Switch it off to see and
+  count only the puzzles that never move.
 
 **Compass** holds **Show puzzle compass**, the range (50 to 400 m) and size
 choices, and the compass keys.
@@ -200,7 +206,7 @@ doesn't check the game's own bindings, so avoid keys you use to play.
 
 ### Saved settings
 
-Your ticked types, **Hide completed**, **Show random-spot puzzles**, the compass
+Your ticked types, **Hide completed**, **Show daily puzzles**, the compass
 switch, range, size and keys
 are saved as you change them and restored the next time you play. They live in
 `IOIPuzzleFinder.sav` in the game's `Saved\SaveGames` folder, apart from your
@@ -218,16 +224,16 @@ the game back exactly as it was.
 </details>
 
 <details>
-<summary>Why don't I see every rotating (Hub) puzzle?</summary>
+<summary>Why don't I see every daily (Hub) puzzle?</summary>
 
-Many puzzles rotate: the game brings them out for a while, then swaps them for
-others. Rotating puzzles that always appear in the same place get a pin, but
-only while the game has them out.
+Many puzzles rotate on a daily timer: the game brings some out, then swaps them
+for others. A daily puzzle gets a pin only while the game has it out, and only
+if you haven't solved it before. One you solved in an earlier rotation can come
+back out, but it stays solved and gives nothing, so it isn't pinned.
 
-Others, like Logic Grids, are placed on a random spot each time. Switch on
-**Show random-spot puzzles** in the Puzzles tab to pin those too. The addon
-looks up where the game put them as you play, so their pins take a few seconds
-to appear and empty spots stay hidden.
+Some daily puzzles, like Logic Grids, land on a random spot each time. The
+addon looks up where the game put them as you play, so their pins take a few
+seconds to appear. Restarting the game doesn't bring new daily puzzles; only their timer does.
 
 </details>
 
