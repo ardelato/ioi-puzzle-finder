@@ -854,14 +854,15 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $let('PuzzleId', $localCall('SSRadarSitePuzzle', [$l('Point')])),
         $unless($math('Greater_IntInt', $l('PuzzleId'), $i(0)), 'Loop'),
         ['label' => 'Fixed'],
-        $unless($localCall('SSRadarMatchesPentadFocus', [$l('Point'), $l('PuzzleId')]), 'Loop'),
-        $array('Array_Get', $state('SSRadarHubAvailabilityZones'), $l('Point'), $l('AvailabilityZone')),
-        $unless($localCall('SSRadarIsPuzzleAvailable', [$l('PuzzleId'), $l('AvailabilityZone')]), 'Loop'),
-        $unless($math('Not_PreBool', $localCall('SSRadarIsSolved', [$l('PuzzleId')])), 'Loop'),
+        // Distance first: it is cheap, and the grid cells hold many points out of range.
         $array('Array_Get', $state('SSRadarX'), $l('Point'), $l('X')), $array('Array_Get', $state('SSRadarY'), $l('Point'), $l('Y')),
         $let('DX', $math('Subtract_FloatFloat', $l('X'), $state('SSRadarScanX'))), $let('DY', $math('Subtract_FloatFloat', $l('Y'), $state('SSRadarScanY'))),
         $let('Distance', $math('Add_FloatFloat', $math('Multiply_FloatFloat', $l('DX'), $l('DX')), $math('Multiply_FloatFloat', $l('DY'), $l('DY')))),
         $unless($math('LessEqual_FloatFloat', $l('Distance'), $math('Multiply_FloatFloat', $state('SSRadarRadiusCm'), $state('SSRadarRadiusCm'))), 'Loop'),
+        $unless($localCall('SSRadarMatchesPentadFocus', [$l('Point'), $l('PuzzleId')]), 'Loop'),
+        $array('Array_Get', $state('SSRadarHubAvailabilityZones'), $l('Point'), $l('AvailabilityZone')),
+        $unless($localCall('SSRadarIsPuzzleAvailable', [$l('PuzzleId'), $l('AvailabilityZone')]), 'Loop'),
+        $unless($math('Not_PreBool', $localCall('SSRadarIsSolved', [$l('PuzzleId')])), 'Loop'),
         $array('Array_Get', $state('SSRadarRanks'), $l('Point'), $l('Rank')), $let('Insert', $i(0)),
         ['label' => 'Find'], $unless($math('Less_IntInt', $l('Insert'), $array('Array_Length', $state('SSRadarBestIndices'))), 'Insert'),
         $array('Array_Get', $state('SSRadarBestDistances'), $l('Insert'), $l('ExistingDistance')),
@@ -1027,7 +1028,13 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         ['label' => 'Restart'], $set('SSRadarCellX', $p('CellX')), $set('SSRadarCellY', $p('CellY')), $localCall('SSRadarStartScan'),
         ['label' => 'Unchanged'], $visible('SSRadarCanvas', 3),
         $unless($state('SSRadarScanActive'), 'Wait'), $localCall('SSRadarScan'), $jump('Render'),
-        ['label' => 'Wait'], $set('SSRadarWait', $math('Subtract_FloatFloat', $state('SSRadarWait'), $p('DeltaSeconds'))), $unless($math('LessEqual_FloatFloat', $state('SSRadarWait'), $f(0)), 'Render'), $localCall('SSRadarStartScan'), $localCall('SSRadarScan'),
+        ['label' => 'Wait'], $set('SSRadarWait', $math('Subtract_FloatFloat', $state('SSRadarWait'), $p('DeltaSeconds'))), $unless($math('LessEqual_FloatFloat', $state('SSRadarWait'), $f(0)), 'Render'),
+        // Standing still, the last scan still holds: changes in progress, availability and sites
+        // already mark the radar dirty. Any real movement (over 1 m) rescans, so a puzzle crossing
+        // into range shows within half a second as before.
+        $unless($math('Greater_FloatFloat', $distanceSquared($math('Subtract_FloatFloat', $p('PlayerX'), $state('SSRadarScanX')), $math('Subtract_FloatFloat', $p('PlayerY'), $state('SSRadarScanY'))), $f(10000)), 'StillHere'),
+        $localCall('SSRadarStartScan'), $localCall('SSRadarScan'), $jump('Render'),
+        ['label' => 'StillHere'], $set('SSRadarWait', $f(0.5)),
         ['label' => 'Render'], $localCall('SSRadarRender'), $localCall('SSRadarRenderMaze'), $jump('Done'),
         // No indexed type is selected, so no puzzle pin may stay on screen; the labyrinth layer still draws.
         ['label' => 'NoTypes'], $array('Array_Clear', $state('SSRadarDisplayIndices')), $localCall('SSRadarRender'), $localCall('SSRadarRenderMaze'), $visible('SSRadarCanvas', 3), $jump('Done'),
