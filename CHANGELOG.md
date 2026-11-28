@@ -1,23 +1,28 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-11-28)
 
 - Replace **Show random-spot puzzles** with **Show daily puzzles**, on to start
   with. It covers every puzzle the game rotates on a daily timer, at a fixed
   spot or a random one; switched off, the map, compass and counts show only
-  the puzzles that never move. Daily pins are teal with their type's icon,
-  like the compass draws them, instead of gold or a **?** circle. Your old
-  random-spot setting isn't carried over.
+  the puzzles that never move. Your old random-spot setting isn't carried
+  over.
+- Draw every map and compass pin as its type icon on a dark disc, so it reads
+  on any ground: a gold rim for puzzles that never move, a teal rim for daily
+  ones. A random-spot pin shows the type of the puzzle standing there instead
+  of a **?**.
 - The Puzzles tab counts what's *left* to solve for each type and the zone,
   at the end of each line, instead of *solved / total*, since daily puzzles
-  make the total change with every rotation. Random-spot daily puzzles that
-  are out now are counted too.
+  make the total change with every rotation. A random-spot daily puzzle
+  counts once the compass has found it, so the counts match the pins.
 - **Hide completed** hides any type with nothing left right now, daily puzzles
   included; it comes back when a rotation brings more. A ticked type it hides
   stays ticked.
 - Daily pins stay hidden until the game's list of what's out is in, instead
   of every daily pin in the zone showing for a moment after loading or a
   rotation.
+- Daily pins' hover labels read "Daily", and a random-spot one names its
+  puzzle, such as "Pattern Grid - Daily".
 - Keep your own key bindings from Settings > Controls. Registering the
   compass keys reset every game action to its default key (sprint, crouch
   and the rest), so rebinds looked saved but didn't work in play.
@@ -29,7 +34,7 @@
   destroyed when it closes, so the game runs as fast as without the addon.
   The package shrinks from 39 MB to 15 MB.
 - Map pin hover labels now separate their parts with hyphens instead of
-  vertical bars, for example "Logic Grid #4 - Static - Location"; daily ones read "Daily" and a random-spot one names the puzzle found there.
+  vertical bars, for example "Logic Grid #4 - Static - Location".
 - Do less in the background. The compass finds random-spot puzzles with
   direct lookups and rests when nothing has changed, and its background work
   pauses while it's hidden and the map is closed. It no longer rescans while
