@@ -14,6 +14,21 @@ function OverlayPinIconNumber(string $iconAsset): int
     return (int)$m[1];
 }
 
+/**
+ * Map pins wear their type icon on a dark disc: a teal rim for daily puzzles (SSIcon107 for
+ * SSIcon007), a gold rim for the rest (SSIcon207). The plain icons stay for the panel and compass.
+ */
+const OVERLAY_DAILY_ICON_OFFSET = 100;
+const OVERLAY_STATIC_ICON_OFFSET = 200;
+function OverlayDailyIconAsset(string $iconAsset): string
+{
+    return sprintf('SSIcon%03d', OverlayPinIconNumber($iconAsset) + OVERLAY_DAILY_ICON_OFFSET);
+}
+function OverlayStaticIconAsset(string $iconAsset): string
+{
+    return sprintf('SSIcon%03d', OverlayPinIconNumber($iconAsset) + OVERLAY_STATIC_ICON_OFFSET);
+}
+
 function OverlayProperty(string $type, string $name, mixed $value): object
 {
     return (object)['$type' => "UAssetAPI.PropertyTypes.Objects.{$type}PropertyData, UAssetAPI", 'Name' => $name, 'Value' => $value];

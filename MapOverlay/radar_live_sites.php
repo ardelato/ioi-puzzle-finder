@@ -49,6 +49,9 @@ function AddRadarLiveSiteFields(RadarWidgetBuilder $b, array $index): void
         $b->arrayField('Int', $name, $values);
     }
     foreach (['X', 'Y', 'Z'] as $axis) { $b->arrayField('Float', 'SSRadarSite' . $axis, $index['site' . $axis]); }
+    // Each radar type's map icon number, so a site pin can wear the icon of the puzzle on it.
+    $catalog = GetOverlayTypes();
+    $b->arrayField('Int', 'SSRadarTypeIconNumbers', array_map(static fn(string $key): int => OverlayPinIconNumber($catalog[$key]['iconAsset']), $index['typeKeys']));
     $b->arrayField('Object', 'SSRadarSiteActors', []);
     $b->class->LoadedProperties[array_key_last($b->class->LoadedProperties)]->Inner->PropertyClass = $b->native['PuzzleBase'];
     $b->objectField('SSRadarSiteState', $b->native['SophiaGameState']);
@@ -213,7 +216,21 @@ function AddRadarLiveSiteFunctions(RadarWidgetBuilder $b, array $index, array $i
         FilterExpr('Return', ['ReturnExpression' => $math('Not_PreBool', $localCall('SSRadarIsSolved', [$l('PuzzleId')]))]),
         ['label' => 'Hidden'], FilterExpr('Return', ['ReturnExpression' => $bool(false)])], null, 'Bool');
 
-    return ['refreshFunction' => 'SSRadarRefreshSites', 'radarQuery' => 'SSRadarSitePuzzle(Point)', 'mapQuery' => 'SSRadarIsSiteLive(Site)',
+    // Map: the icon number of the puzzle standing on a site; -1 while none is known.
+    $fn = $b->functions['SSRadarSiteIcon'];
+    $l = static fn(string $n): object => FilterVariable($fn, $n);
+    $b->define('SSRadarSiteIcon', ['Site' => 'Int'], ['PuzzleId' => 'Int', 'Type' => 'Int', 'Icon' => 'Int'], [
+        $unless($state('SSRadarSitesReady'), 'None'),
+        $unless($math('BooleanAND', $math('Greater_IntInt', $l('Site'), $i(0)), $math('Less_IntInt', $l('Site'), $array('Array_Length', $state('SSRadarSiteOccupant')))), 'None'),
+        $array('Array_Get', $state('SSRadarSiteOccupant'), $l('Site'), $l('PuzzleId')),
+        $unless($math('Greater_IntInt', $l('PuzzleId'), $i(0)), 'None'),
+        $array('Array_Get', $state('SSRadarSiteOccupantType'), $l('Site'), $l('Type')),
+        $unless($math('BooleanAND', $math('GreaterEqual_IntInt', $l('Type'), $i(0)), $math('Less_IntInt', $l('Type'), $array('Array_Length', $state('SSRadarTypeIconNumbers')))), 'None'),
+        $array('Array_Get', $state('SSRadarTypeIconNumbers'), $l('Type'), $l('Icon')),
+        FilterExpr('Return', ['ReturnExpression' => $l('Icon')]),
+        ['label' => 'None'], FilterExpr('Return', ['ReturnExpression' => $i(-1)])], null, 'Int');
+
+    return ['refreshFunction' => 'SSRadarRefreshSites', 'iconQuery' => 'SSRadarSiteIcon(Site)', 'radarQuery' => 'SSRadarSitePuzzle(Point)', 'mapQuery' => 'SSRadarIsSiteLive(Site)',
         'authority' => 'GameplayStatics.GetGameState as SophiaGameState -> sandboxZones[] (SandboxZone) -> spawnedPuzzles[] (PuzzleBase): KrakenId, K2_GetActorLocation',
         'actorsPerRefresh' => RADAR_LIVE_SITE_BUDGET, 'matchRadiusCm' => $index['siteMatchCm'], 'lookupCellCm' => $index['siteCellCm'],
         'sites' => count($index['siteX']) - 1, 'randomSpotHubIds' => count($index['liveIds']), 'siteTag' => 'SaveStats.Site.',
