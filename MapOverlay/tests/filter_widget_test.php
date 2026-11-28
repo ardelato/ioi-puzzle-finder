@@ -67,7 +67,7 @@ try {
     $details = json_decode(file_get_contents($manifest), false, 512, JSON_THROW_ON_ERROR);
     $generatedText = file_get_contents($output);
     CheckFilter(str_contains($generatedText, 'SSRadarIsSiteLive') && str_contains($generatedText, 'Show random-spot puzzles') && !str_contains($generatedText, 'Show possible sites'), 'Map site markers must ask the radar whether a random-spot puzzle stands on them.');
-    CheckFilter(count($details->functionNames) === 64 && count($details->checkboxNames) === 30, 'Filter manifest lost functions or controls.');
+    CheckFilter(count($details->functionNames) === 65 && count($details->checkboxNames) === 30, 'Filter manifest lost functions or controls.');
     CheckFilter($details->liveProgressFunction === 'SSOverlayRefreshProgress' && $details->liveProgressBudget === 64 && $details->liveProgressIntervalSeconds === 0.25, 'Live map progress must use bounded selected-type checks.');
     CheckFilter($details->initializationFunction === 'OnInitialized' && in_array('OnInitialized', $details->functionNames, true), 'Fresh widgets must reconcile marker visibility with their displayed defaults.');
     CheckFilter($details->selectionMode === 'any-or-none' && $details->selectionMask === 'SSRadarSelectedMask' && $details->buttonNames === ['SSOverlayButtonNone', 'SSOverlayRadarRange0', 'SSOverlayRadarRange1', 'SSOverlayRadarRange2', 'SSOverlayRadarRange3', 'SSOverlayRadarSize0', 'SSOverlayRadarSize1', 'SSOverlayRadarSize2', 'SSOverlayKeysReset'] && !in_array('SSOverlayTypesAll', $details->functionNames, true), 'Selector must provide multi-type selection, clearing and radar view controls.');
@@ -208,6 +208,24 @@ try {
     CheckFilter($details->panelHost === 'Legend_Panel' && $details->tabNames === ['Legend', 'Puzzles', 'Radar'] && !isset($exports['SSOverlayShowFilters']) && !isset($exports['SSOverlayTogglePanel']), 'Map controls must be legend tabs, not a floating toggle.');
     $legendRootSlot = $generated->Exports[$slotOf($exports['Legend_Panel']) - 1];
     CheckFilter(array_column($legendRootSlot->Data, 'Value', 'Name')['ZOrder'] === 90 && $details->panelHostZOrder === 90, 'Legend tabs must sit above the quest tracker that overlaps them, below the fast-travel prompt.');
+    $propsOf = static fn(object $export): array => array_column($export->Data, 'Value', 'Name');
+    $catcherIndex = array_search($exports['SSOverlayClickCatcher'], $generated->Exports, true) + 1;
+    $canvasIndex = array_search($exports['SSOverlayClickCanvas'], $generated->Exports, true) + 1;
+    $legendSlots = $propsOf($exports['Legend_Panel'])['Slots'];
+    CheckFilter(count($legendSlots) === 1 && $propsOf($generated->Exports[$legendSlots[0]->Value - 1])['Content'] === $catcherIndex
+        && $propsOf($generated->Exports[$propsOf($exports['SSOverlayClickCanvas'])['Slot'] - 1])['Parent'] === $catcherIndex,
+        'Legend_Panel must hold only the click catcher, which wraps the canvas of everything else.');
+    $initializedBytecode = json_encode($exports['OnInitialized']->ScriptBytecode, JSON_THROW_ON_ERROR);
+    foreach (['OnMouseButtonDownEvent', 'OnMouseButtonUpEvent', 'OnMouseDoubleClickEvent'] as $event) {
+        CheckFilter(str_contains($initializedBytecode, '"FunctionName":"SSOverlayEatClick"') && str_contains($initializedBytecode, '"Path":["' . $event . '"]'), 'The click catcher must take every mouse button, not only left clicks.');
+    }
+    CheckFilter(array_column($exports['SSOverlayEatClick']->LoadedProperties, 'PropertyFlags', 'Name')['ReturnValue'] === 'CPF_Parm, CPF_OutParm, CPF_ReturnParm', 'The click handler must return its reply.');
+    foreach (['SSOverlayBackdrop', 'SSOverlayPanel', 'SSOverlayRadarPanel', 'SSOverlayTabs', 'VerticalBox_100', 'Border_76', 'Image_2'] as $inside) {
+        CheckFilter($propsOf($generated->Exports[$slotOf($exports[$inside]) - 1])['Parent'] === $canvasIndex, $inside . ' must sit inside the click catcher so a click that misses a row cannot reach the map.');
+    }
+    foreach (['ScaleBox_3', 'SandboxModalContainer'] as $above) {
+        CheckFilter($propsOf($generated->Exports[$slotOf($exports[$above]) - 1])['ZOrder'] === 95, 'The zone overview and sandbox modals must sit above the legend tabs, below the fast-travel prompt.');
+    }
     $tickBytecode = json_encode($exports['Tick']->ScriptBytecode, JSON_THROW_ON_ERROR);
     foreach (['DisableInteraction', 'EnableInteraction', 'IsHovered'] as $method) {
         $import = array_search($method, array_column($generated->Imports, 'ObjectName'), true);
@@ -232,7 +250,7 @@ try {
     }
     $checkStyle = array_column($exports['SSOverlayCheck_type_matchbox']->Data, null, 'Name')['WidgetStyle'] ?? null;
     CheckFilter($checkStyle !== null && $checkStyle->StructType === 'CheckBoxStyle' && count($checkStyle->Value) === 6, 'Filter checkboxes must use the gold diamond style.');
-    $legendSlots = array_column($exports['Legend_Panel']->Data, 'Value', 'Name')['Slots'];
+    $legendSlots = array_column($exports['SSOverlayClickCanvas']->Data, 'Value', 'Name')['Slots'];
     CheckFilter($generated->Exports[$legendSlots[0]->Value - 1]->ObjectName === 'SSOverlayBackdropSlot', 'The solid backdrop must draw beneath the game legend rows.');
     CheckFilter(str_contains(json_encode($exports['SSOverlayRefreshCounts']->ScriptBytecode, JSON_THROW_ON_ERROR), '"Path":["SSOverlayZoneHeader"]'), 'The Puzzles tab must show the detected zone.');
     $classProperties = array_column($exports['WBP_LargeMap_C']->LoadedProperties, 'Name');
