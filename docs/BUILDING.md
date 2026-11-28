@@ -111,6 +111,23 @@ Keep those game-data fixtures outside tracked source. Engine checks run in
 isolated profiles against copied saves; never point test fixtures at a live save
 or use an installed archive as a generated output path.
 
+## Check everything in one command
+
+`scripts/check.ps1` runs the test suite with asset integration and then a full
+build, reading tool and input paths from an ignored `local.settings.json` in the
+repository root, or the file `-SettingsPath` names. The keys are listed at the
+top of the script. One settings file with absolute paths serves
+every checkout on the machine:
+
+```powershell
+.\scripts\check.ps1
+.\scripts\check.ps1 -SettingsPath 'D:\Modding\ioi-puzzle-finder\local.settings.json' -Install
+```
+
+It ends with the source revision and one line per check. `-Install` copies the
+built package into the game's `Paks` folder and refuses while the game is
+running.
+
 ## Package a release
 
 The packager reads the version from `VERSION`:
