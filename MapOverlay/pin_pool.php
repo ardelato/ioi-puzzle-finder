@@ -156,6 +156,11 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
     $arrayField('Int', 'SSOverlayPinOwners', []);
     $arrayField('Object', 'SSOverlayPinSlots', [], $native['MarkerEmitter']);
     $arrayField('Object', 'SSOverlayPinIcons', array_values($icons), $native['Texture2D']);
+    // Type names by icon number, for a random-spot site's label once its puzzle is known.
+    $names = [];
+    foreach (GetOverlayTypes() as $info) { $names[OverlayPinIconNumber($info['iconAsset'])] = $info['name'] . ' - Daily'; }
+    ksort($names);
+    $arrayField('Str', 'SSOverlayPinIconNames', array_values($names));
     $arrayField('Object', 'SSOverlayPinHosts', [], $native['Actor']);
     $class->LoadedProperties[] = $field('Int', 'SSOverlayPinUsed');
     $class->LoadedProperties[] = $field('Bool', 'SSOverlayPinsReady');
@@ -271,7 +276,7 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         $field('Int', 'Slot'), $field('Int', 'Icon'), $field('Object', 'Emitter', 'CPF_None', $native['MarkerEmitter']),
         $field('Object', 'Texture', 'CPF_None', $native['Texture2D']),
         $field('Str', 'Label'), $field('Float', 'X'), $field('Float', 'Y'), $field('Float', 'Z'),
-        $field('Int', 'Zone'), $field('Int', 'Site'), $field('Int', 'SiteIcon'), $field('Int', 'ReturnValue'),
+        $field('Int', 'Zone'), $field('Int', 'Site'), $field('Int', 'SiteIcon'), $field('Int', 'ReturnValue'), $field('Str', 'SiteName'),
     ], [
         $unless($call('BooleanAND', [$call('GreaterEqual_IntInt', [$l('Pin'), $int(0)]), $call('Less_IntInt', [$l('Pin'), $call('Array_Length', [$s('SSOverlayPinSlot')])])]), 'Done'),
         // The host actor is found once, the first time any pin is set.
@@ -318,11 +323,13 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         $let('SiteIcon', $radar('SSRadarSiteIcon', [$l('Site')], $fn)),
         $unless($call('GreaterEqual_IntInt', [$l('SiteIcon'), $int(0)]), 'SiteDone'),
         $let('Icon', $call('Add_IntInt', [$l('SiteIcon'), $int($typeIcons)])),
+        $call('Array_Get', [$s('SSOverlayPinIconNames'), $l('SiteIcon'), $l('SiteName')]),
         ['label' => 'SiteDone'],
         $unless($call('BooleanAND', [$call('GreaterEqual_IntInt', [$l('Icon'), $int(0)]), $call('Less_IntInt', [$l('Icon'), $call('Array_Length', [$s('SSOverlayPinIcons')])])]), 'Labelled'),
         $call('Array_Get', [$s('SSOverlayPinIcons'), $l('Icon'), $l('Texture')]),
         $setMember($l('Emitter'), 'mapTex', $l('Texture')),
         ['label' => 'Labelled'], $get('Label', 'Label'),
+        $unless($call('Greater_IntInt', [$call('Len', [$l('SiteName')]), $int(0)]), 'Named'), $let('Label', $l('SiteName')), ['label' => 'Named'],
         $setMember($l('Emitter'), 'MarkerName', $call('Conv_StringToText', [$l('Label')])),
         $get('X', 'X'), $get('Y', 'Y'), $get('Z', 'Z'),
         $setMember($l('Emitter'), 'MapWorldPositionOffset', $call('MakeVector', [$l('X'), $l('Y'), $l('Z')])),

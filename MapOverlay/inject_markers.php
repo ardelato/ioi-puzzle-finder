@@ -154,7 +154,8 @@ function ExpandOverlayMarkers(object $document, ?int $limit = null): array
             foreach ($locations as $point) {
                 $pointLabel = $point->label !== '' ? $point->label : ($site ? 'Container' : 'Location');
                 // Plain ASCII hyphens: the asset serializer rewrites '|' and mangles non-ASCII text.
-                $label = $record->label . ' - ' . ($site ? 'Shown only while a random-spot puzzle is here' : ucfirst($record->group)) . ' - ' . $pointLabel;
+                // A site's label becomes its puzzle's type once the compass finds one there.
+                $label = $site ? 'Daily puzzle' : $record->label . ' - ' . ($record->group === 'hub' ? 'Daily' : ucfirst($record->group)) . ' - ' . $pointLabel;
                 $renderPoint = (object)[
                     'actorName' => $prefix . '_' . $point->index,
                     'ptype' => $record->ptype, 'group' => $record->group, 'iconKey' => $record->iconKey,

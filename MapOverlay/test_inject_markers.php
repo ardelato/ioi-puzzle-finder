@@ -135,7 +135,7 @@ CheckOverlay(array_map(static fn(object $point): array => [$point->pid ?? 0, $po
 $spawnPoint = $points[count($points) - 1];
 CheckOverlay($spawnPoint->actorName === 'SaveStatsSite_aaaaaaaaaaaaaaaa_0' && !$spawnPoint->visibleByDefault, 'Possible spawn actor identity/default visibility is incorrect.');
 CheckOverlay($spawnPoint->tags === ['SaveStatsOverlay', 'SaveStats.Source.spawn', 'SaveStats.Site.1', 'SaveStats.Type.logicGrid', 'SaveStats.Type.match3'], 'Random-spot site tags must carry the site number and the allowed puzzle types.');
-CheckOverlay(!isset($spawnPoint->pid) && $spawnPoint->siteNumber === 1 && str_contains($spawnPoint->label, 'Shown only while a random-spot puzzle is here'), 'A random-spot site must not claim a puzzle; the radar fills it in live.');
+CheckOverlay(!isset($spawnPoint->pid) && $spawnPoint->siteNumber === 1 && $spawnPoint->label === 'Daily puzzle', 'A random-spot site must not claim a puzzle; the radar fills it in live.');
 $second = unserialize(serialize($site));
 $second->siteId = 'site-0000000000000000';
 $twoSites = unserialize(serialize($multi));
