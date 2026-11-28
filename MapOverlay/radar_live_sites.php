@@ -15,6 +15,24 @@ declare(strict_types=1);
  */
 
 const RADAR_LIVE_SITE_BUDGET = 128;
+/** Compass ticks (0.1 s) a pass that found no change rests before the next one. */
+const RADAR_LIVE_SITE_REST_TICKS = 30;
+
+/**
+ * Direct lookup tables, so a pass does no linear searches: by puzzle ID, the random-spot
+ * type plus one (0 for none); by site cell key, the cell's first lookup slot plus one.
+ */
+function RadarLiveSiteTables(array $index): array
+{
+    $byId = [];
+    if ($index['liveIds'] !== []) {
+        $byId = array_fill(0, max($index['liveIds']) + 1, 0);
+        foreach ($index['liveIds'] as $k => $pid) { $byId[$pid] = $index['liveTypes'][$k] + 1; }
+    }
+    $cellStart = array_fill(0, $index['siteWidth'] * $index['siteHeight'], 0);
+    foreach ($index['siteLookupKeys'] as $slot => $key) { if ($cellStart[$key] === 0) { $cellStart[$key] = $slot + 1; } }
+    return [$byId, $cellStart];
+}
 
 function AddRadarLiveSiteFields(RadarWidgetBuilder $b, array $index): void
 {
@@ -23,9 +41,10 @@ function AddRadarLiveSiteFields(RadarWidgetBuilder $b, array $index): void
     }
     $sites = count($index['siteX']);
     $zeros = array_fill(0, $sites, 0);
+    [$liveTypeById, $siteCellStart] = RadarLiveSiteTables($index);
     foreach (['SSRadarSiteNumbers' => $index['siteNumbers'], 'SSRadarSiteTypeBits' => $index['siteTypeBits'],
         'SSRadarSiteLookupKeys' => $index['siteLookupKeys'], 'SSRadarSiteLookupNumbers' => $index['siteLookupNumbers'],
-        'SSRadarLiveIds' => $index['liveIds'], 'SSRadarLiveTypes' => $index['liveTypes'], 'SSRadarSiteZeros' => $zeros,
+        'SSRadarLiveTypeById' => $liveTypeById, 'SSRadarSiteCellStart' => $siteCellStart, 'SSRadarSiteZeros' => $zeros,
         'SSRadarSiteOccupant' => $zeros, 'SSRadarSiteOccupantType' => $zeros, 'SSRadarSiteWork' => $zeros, 'SSRadarSiteWorkType' => $zeros] as $name => $values) {
         $b->arrayField('Int', $name, $values);
     }
@@ -33,7 +52,7 @@ function AddRadarLiveSiteFields(RadarWidgetBuilder $b, array $index): void
     $b->arrayField('Object', 'SSRadarSiteActors', []);
     $b->class->LoadedProperties[array_key_last($b->class->LoadedProperties)]->Inner->PropertyClass = $b->native['PuzzleBase'];
     $b->objectField('SSRadarSiteState', $b->native['SophiaGameState']);
-    foreach (['SSRadarSiteZoneCursor' => -1, 'SSRadarSiteActorCursor' => 0] as $name => $value) { $b->scalar('Int', $name, $value); }
+    foreach (['SSRadarSiteZoneCursor' => -1, 'SSRadarSiteActorCursor' => 0, 'SSRadarSiteRest' => 0] as $name => $value) { $b->scalar('Int', $name, $value); }
     $b->scalar('Bool', 'SSRadarSitesReady', 0);
 }
 
@@ -78,8 +97,11 @@ function AddRadarLiveSiteFunctions(RadarWidgetBuilder $b, array $index, array $i
         $unless($math('EqualEqual_ObjectObject', $l('State'), $state('SSRadarSiteState')), 'NewWorld'), $jump('Work'),
         ['label' => 'NewWorld'], $unless($state('SSRadarSitesReady'), 'Adopt'),
         $setBool('SSRadarSitesReady', $bool(false)), $set('SSRadarSiteOccupant', $state('SSRadarSiteZeros')), $set('SSRadarSiteOccupantType', $state('SSRadarSiteZeros')), ...$invalidate,
-        ['label' => 'Adopt'], $set('SSRadarSiteState', $l('State')), ...$resetPass,
-        ['label' => 'Work'], $let('Budget', $i(0)),
+        ['label' => 'Adopt'], $set('SSRadarSiteState', $l('State')), ...$resetPass, $set('SSRadarSiteRest', $i(0)),
+        // A pass that changed nothing rests a few seconds: spawned puzzles rarely move.
+        ['label' => 'Work'], $unless($math('Greater_IntInt', $state('SSRadarSiteRest'), $i(0)), 'Busy'),
+        $set('SSRadarSiteRest', $math('Subtract_IntInt', $state('SSRadarSiteRest'), $i(1))), $jump('Done'),
+        ['label' => 'Busy'], $let('Budget', $i(0)),
         ['label' => 'Loop'], $unless($math('Less_IntInt', $l('Budget'), $i(RADAR_LIVE_SITE_BUDGET)), 'Done'),
         $let('Budget', $math('Add_IntInt', $l('Budget'), $i(1))),
         $unless($math('Less_IntInt', $state('SSRadarSiteActorCursor'), $array('Array_Length', $state('SSRadarSiteActors'))), 'NextZone'),
@@ -87,13 +109,15 @@ function AddRadarLiveSiteFunctions(RadarWidgetBuilder $b, array $index, array $i
         $set('SSRadarSiteActorCursor', $math('Add_IntInt', $state('SSRadarSiteActorCursor'), $i(1))),
         $unless($valid($l('Actor')), 'Loop'),
         $let('PuzzleId', $field($l('Actor'), 'PuzzleBase', 'KrakenId')),
-        $let('Live', $array('Array_Find', $state('SSRadarLiveIds'), $l('PuzzleId'))),
-        $unless($math('GreaterEqual_IntInt', $l('Live'), $i(0)), 'Loop'),
-        $array('Array_Get', $state('SSRadarLiveTypes'), $l('Live'), $l('Type')),
+        $unless($math('BooleanAND', $math('GreaterEqual_IntInt', $l('PuzzleId'), $i(0)), $math('Less_IntInt', $l('PuzzleId'), $array('Array_Length', $state('SSRadarLiveTypeById')))), 'Loop'),
+        $array('Array_Get', $state('SSRadarLiveTypeById'), $l('PuzzleId'), $l('Type')),
+        $unless($math('Greater_IntInt', $l('Type'), $i(0)), 'Loop'),
+        $let('Type', $math('Subtract_IntInt', $l('Type'), $i(1))),
         $array('Array_Get', $state('SSRadarTypeBits'), $l('Type'), $l('Bit')),
         $let('SiteLocation', $b->method($l('Actor'), 'Actor', 'K2_GetActorLocation', [], FilterPointer($fn, 'SiteLocation'))),
         $let('X', $member($l('SiteLocation'), 'X')), $let('Y', $member($l('SiteLocation'), 'Y')), $let('Z', $member($l('SiteLocation'), 'Z')),
-        $let('Best', $i(0)), $let('BestDistance', $f($radius * $radius))];
+        $let('Best', $i(0)), $let('BestDistance', $f($radius * $radius)),
+        $let('Key0', $i(-1)), $let('Key1', $i(-1)), $let('Key2', $i(-1))];
     // The match circle spans at most 2x2 lookup cells; check each corner's cell.
     foreach ([[-1, -1], [-1, 1], [1, -1], [1, 1]] as $corner => [$sx, $sy]) {
         $c = 'Corner' . $corner;
@@ -103,7 +127,11 @@ function AddRadarLiveSiteFunctions(RadarWidgetBuilder $b, array $index, array $i
             $unless($math('BooleanAND', $math('BooleanAND', $math('GreaterEqual_IntInt', $l('CellX'), $i(0)), $math('Less_IntInt', $l('CellX'), $i($index['siteWidth']))),
                 $math('BooleanAND', $math('GreaterEqual_IntInt', $l('CellY'), $i(0)), $math('Less_IntInt', $l('CellY'), $i($index['siteHeight'])))), $c . 'Done'),
             $let('Key', $math('Add_IntInt', $math('Multiply_IntInt', $l('CellX'), $i($index['siteHeight'])), $l('CellY'))),
-            $let('Slot', $array('Array_Find', $state('SSRadarSiteLookupKeys'), $l('Key'))),
+            // Corners in the same cell are checked once.
+            ...array_map(static fn(int $earlier): object => $unless($math('NotEqual_IntInt', $l('Key'), $l('Key' . $earlier)), $c . 'Done'), $corner > 0 ? range(0, $corner - 1) : []),
+            ...($corner < 3 ? [$let('Key' . $corner, $l('Key'))] : []),
+            $array('Array_Get', $state('SSRadarSiteCellStart'), $l('Key'), $l('Slot')),
+            $let('Slot', $math('Subtract_IntInt', $l('Slot'), $i(1))),
             ['label' => $c . 'Loop'],
             $unless($math('BooleanAND', $math('GreaterEqual_IntInt', $l('Slot'), $i(0)), $math('Less_IntInt', $l('Slot'), $array('Array_Length', $state('SSRadarSiteLookupKeys')))), $c . 'Done'),
             $array('Array_Get', $state('SSRadarSiteLookupKeys'), $l('Slot'), $l('LookupKey')),
@@ -138,7 +166,7 @@ function AddRadarLiveSiteFunctions(RadarWidgetBuilder $b, array $index, array $i
         ['label' => 'Publish'],
         $unless($math('BooleanAND', $state('SSRadarSitesReady'), $math('BooleanAND', $array('Array_Identical', $state('SSRadarSiteWork'), $state('SSRadarSiteOccupant')),
             $array('Array_Identical', $state('SSRadarSiteWorkType'), $state('SSRadarSiteOccupantType')))), 'Changed'),
-        $jump('NextPass'),
+        $set('SSRadarSiteRest', $i(RADAR_LIVE_SITE_REST_TICKS)), $jump('NextPass'),
         ['label' => 'Changed'], $set('SSRadarSiteOccupant', $state('SSRadarSiteWork')), $set('SSRadarSiteOccupantType', $state('SSRadarSiteWorkType')),
         $setBool('SSRadarSitesReady', $bool(true)), ...$invalidate,
         ['label' => 'NextPass'], ...$resetPass, $jump('Done'),
@@ -150,8 +178,8 @@ function AddRadarLiveSiteFunctions(RadarWidgetBuilder $b, array $index, array $i
         $set('SSRadarSiteState', FilterExpr('ObjectConst', ['Value' => 0])), ...$resetPass,
         ['label' => 'Done']];
     $b->define('SSRadarRefreshSites', [], ['State' => 'Object', 'Zones' => 'Array', 'Zone' => 'Object', 'Actor' => 'Object', 'SiteLocation' => 'Struct',
-        'Budget' => 'Int', 'PuzzleId' => 'Int', 'Live' => 'Int', 'Type' => 'Int', 'Bit' => 'Int', 'Best' => 'Int', 'CellX' => 'Int', 'CellY' => 'Int',
-        'Key' => 'Int', 'Slot' => 'Int', 'LookupKey' => 'Int', 'Site' => 'Int', 'Mask' => 'Int',
+        'Budget' => 'Int', 'PuzzleId' => 'Int', 'Type' => 'Int', 'Bit' => 'Int', 'Best' => 'Int', 'CellX' => 'Int', 'CellY' => 'Int',
+        'Key' => 'Int', 'Key0' => 'Int', 'Key1' => 'Int', 'Key2' => 'Int', 'Slot' => 'Int', 'LookupKey' => 'Int', 'Site' => 'Int', 'Mask' => 'Int',
         'X' => 'Float', 'Y' => 'Float', 'Z' => 'Float', 'SiteX' => 'Float', 'SiteY' => 'Float', 'SiteZ' => 'Float',
         'DX' => 'Float', 'DY' => 'Float', 'DZ' => 'Float', 'Distance' => 'Float', 'BestDistance' => 'Float'], $code);
     $patch($fn, ['State' => 'SophiaGameState', 'Zones' => ['SandboxZone'], 'Zone' => 'SandboxZone', 'Actor' => 'PuzzleBase']);
