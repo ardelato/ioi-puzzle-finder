@@ -471,7 +471,13 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $catalog = GetOverlayTypes();
     $b->native['Texture2D'] = OverlayImport($b->asset, 'Texture2D', $b->native['Engine'], '/Script/CoreUObject', 'Class');
     $b->arrayField('Object', 'SSRadarTypeTextures', array_map(static fn(string $key): int => $texture($catalog[$key]['iconAsset']), $index['typeKeys']));
-    $b->class->LoadedProperties[array_key_last($b->class->LoadedProperties)]->Inner->PropertyClass = $b->native['Texture2D'];
+    // Compass pins wear the map's pins: the type icon on a dark disc, gold rim for static
+    // puzzles (entry n), teal rim for daily ones (entry type count + n).
+    $b->arrayField('Object', 'SSRadarPinTextures', [...array_map(static fn(string $key): int => $texture(OverlayStaticIconAsset($catalog[$key]['iconAsset'])), $index['typeKeys']),
+        ...array_map(static fn(string $key): int => $texture(OverlayDailyIconAsset($catalog[$key]['iconAsset'])), $index['typeKeys'])]);
+    foreach ($b->class->LoadedProperties as $property) {
+        if (in_array($property->Name, ['SSRadarTypeTextures', 'SSRadarPinTextures'], true)) { $property->Inner->PropertyClass = $b->native['Texture2D']; }
+    }
     $brush = static fn(int $resource): object => FilterStruct('Brush', 'SlateBrush', [FilterVector('ImageSize', 216, 216), OverlayProperty('Object', 'ResourceObject', $resource)]);
     $b->child('Image', 'SSRadarRing', [$brush($texture('SSRadRing'))], 108, 108, 216, 216);
     $fontPkg = OverlayImport($b->asset, '/Game/ASophia/UI/Common/Font/lovato_demi_Font', 0, '/Script/CoreUObject', 'Package');
@@ -922,13 +928,12 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
             $let('ScreenY', $math('Multiply_FloatFloat', $math('Add_FloatFloat', $math('Multiply_FloatFloat', $l('DX'), $l('Cos')), $math('Multiply_FloatFloat', $l('DY'), $l('Sin'))), $math('Divide_FloatFloat', $f(-96), $state('SSRadarViewRadiusCm')))),
             $b->method($state('SSRadarPin' . $pin), 'Widget', 'SetRenderTranslation', [$makeVec($l('ScreenX'), $l('ScreenY'))]),
             $b->method($state('SSRadarHeight' . $pin), 'Widget', 'SetRenderTranslation', [$makeVec($l('ScreenX'), $l('ScreenY'))]),
-            $unless($math('EqualEqual_IntInt', $l('Spawn'), $i(0)), 'Site' . $pin),
-            $b->method($state('SSRadarPin' . $pin), 'Image', 'SetColorAndOpacity', [$math('MakeColor', $f(1), $f(1), $f(1), $f(1))]), $jump('ColorDone' . $pin),
-            ['label' => 'Site' . $pin], $b->method($state('SSRadarPin' . $pin), 'Image', 'SetColorAndOpacity', [$math('MakeColor', $f(0.35), $f(0.85), $f(1), $f(0.7))]), ['label' => 'ColorDone' . $pin],
-            // Swap the pin's brush only when its point type differs from the cached one.
+            // Swap the pin's brush only when its texture (type, static or daily) differs from the cached one.
             $array('Array_Get', $state('SSRadarPointTypes'), $l('Point'), $l('PointType')),
+            $unless($math('BooleanOR', $math('NotEqual_IntInt', $l('Spawn'), $i(0)), $math('Greater_IntInt', $l('AvailabilityZone'), $i(0))), 'Kind' . $pin),
+            $let('PointType', $math('Add_IntInt', $l('PointType'), $i(count($index['typeKeys'])))), ['label' => 'Kind' . $pin],
             $unless($math('NotEqual_IntInt', $l('PointType'), $state('SSRadarPinType' . $pin)), 'IconDone' . $pin),
-            $array('Array_Get', $state('SSRadarTypeTextures'), $l('PointType'), $l('Texture')),
+            $array('Array_Get', $state('SSRadarPinTextures'), $l('PointType'), $l('Texture')),
             $b->method($state('SSRadarPin' . $pin), 'Image', 'SetBrushFromTexture', [$l('Texture'), $bool(false)]),
             $set('SSRadarPinType' . $pin, $l('PointType')), ['label' => 'IconDone' . $pin],
             $visible('SSRadarPin' . $pin, 3), $visible('SSRadarHeight' . $pin, 3),
