@@ -16,7 +16,7 @@ An addon for **Islands of Insight** (Windows) with the
 [Controls](#the-compass) ·
 [Report a bug](https://github.com/ardelato/ioi-puzzle-finder/issues/new?template=bug_report.md)
 
-![Exploring a forest under a pink sky, with the Puzzle Finder in the lower-left corner showing Hidden Cube and Hidden Ring pins and three custom map markers on its rim](docs/images/hero.jpg)
+![Walking past sandstone ruins under a pink sky, with the puzzle compass in the lower-left corner showing gold and teal puzzle pins and three custom map markers on its rim](docs/images/hero.jpg)
 
 <sub>Hidden Cubes and Rings nearby, and three of your own map markers on the rim with their distances.</sub>
 
@@ -61,15 +61,15 @@ more helpers are on the way.
 ### On the map
 
 <div align="center">
-  <img src="docs/images/map-puzzles.jpg" alt="The world map of Verdant Glen with Hidden Cube, Pentad and Ring pins, and the Puzzles tab listing the zone's types with solved counts" width="800">
+  <img src="docs/images/map-puzzles.jpg" alt="The world map of Serene Deluge with gold-rimmed puzzle pins across its islands, and the Puzzles tab listing the zone's types with how many are left of each" width="800">
 </div>
 
-### Random-spot puzzles
+### Daily puzzles
 
 <div align="center">
-  <img src="docs/images/map-random-spot.jpg" alt="The world map of Verdant Glen with Logic Grid ticked and Show random-spot puzzles on: gold Logic Grid pins at their fixed spots, and dark circles marked ? scattered across the island" width="800">
+  <img src="docs/images/map-daily.jpg" alt="The world map of Verdant Glen with Logic Grid ticked and Show daily puzzles on: Logic Grid pins in dark discs, gold-rimmed for the ones that never move and teal-rimmed for the ones out today" width="800">
   <br>
-  <sub>Logic Grid ticked with <b>Show random-spot puzzles</b> on. Gold pins are Logic Grids that always sit in the same place; each <b>?</b> is one the game has put on a random spot right now.</sub>
+  <sub>Logic Grid ticked with <b>Show daily puzzles</b> on. Gold rims are Logic Grids that never move; teal rims are the ones the game has out right now, at a fixed spot or a random one.</sub>
 </div>
 
 ### On the compass
@@ -78,7 +78,7 @@ more helpers are on the way.
 
 | Ticked puzzle types | Your map markers |
 | :---: | :---: |
-| <img src="docs/images/compass-types.jpg" alt="The compass with Hidden Cube and Ring icons and ^ / v height marks" width="220"> | <img src="docs/images/compass-markers.jpg" alt="The compass with three cyan arrows on its rim labelled 1.0 km, 960 m and 762 m, plus puzzle pins inside the ring" width="220"> |
+| <img src="docs/images/compass-types.jpg" alt="The compass showing six ticked puzzle types as gold- and teal-rimmed pins, with a ^ mark on one above you" width="220"> | <img src="docs/images/compass-markers.jpg" alt="The compass with three cyan arrows on its rim labelled 420 m, 1.2 km and 680 m, plus puzzle pins inside the ring" width="220"> |
 
 </div>
 
@@ -179,7 +179,7 @@ choices, and the compass keys.
 
 | The Puzzles tab | The Compass tab |
 | :---: | :---: |
-| <img src="docs/images/puzzles-tab.jpg" alt="The Puzzles tab for Verdant Glen: 407 left in this zone, a search box, the puzzle types with solved counts and three of them ticked, and the switches below" width="300"> | <img src="docs/images/compass-tab.jpg" alt="The Compass tab: Show puzzle compass, range and size choices, and the Keys section with F8, F3, F4 and F10 and a Reset button" width="300"> |
+| <img src="docs/images/puzzles-tab.jpg" alt="The Puzzles tab for Verdant Glen: 465 left at the end of the zone line, a search box, the puzzle types with how many are left of each, Logic Grid ticked, and the Show daily puzzles and Hide completed switches below" width="300"> | <img src="docs/images/compass-tab.jpg" alt="The Compass tab: Show puzzle compass, range and size choices, and the Keys section with F8, F3, F4 and F10 and a Reset button" width="300"> |
 
 </div>
 

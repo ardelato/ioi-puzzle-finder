@@ -239,7 +239,7 @@ function Flip(diagrams, shots) {
 }
 
 const FLIPS = {
-  map: () => Flip([MapFilters()], [["assets/map-puzzles.jpg", "The in-game map of Verdant Glen with Hidden Cube, Pentad and Ring pins, and the Puzzles tab listing the zone's types with solved counts", "full"]]),
+  map: () => Flip([MapFilters()], [["assets/map-puzzles.jpg", "The in-game map of Verdant Glen with Logic Grid pins in dark discs, gold-rimmed for fixed puzzles and teal-rimmed for the ones out today, and the Puzzles tab listing how many are left of each type", "full"]]),
   compass: () => Flip([Compass()], [["assets/compass.jpg", "The in-game compass with puzzle pins and three map markers on its rim", 304]]),
   hard: () => Flip([Labyrinth(), Pentad()], [
     ["assets/compass-labyrinth.jpg", "The in-game compass drawing a Crystal Labyrinth floor with two trap doors", 284],
