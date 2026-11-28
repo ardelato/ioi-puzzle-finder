@@ -11,6 +11,7 @@ checks you ran. Keep changes focused and include tests or screenshots where they
 help explain the result. The [build guide](docs/BUILDING.md) covers synthetic
 tests and local asset integration.
 
-This repo runs hosted tests after a push to `main` and when a maintainer
-dispatches the workflow on `main`. Maintainers review contributor code in the
-pull request and run any needed pre-merge checks in an isolated environment.
+Hosted tests run on every pull request and on each push to `main`. They use
+synthetic data only: no secrets, game files or saves. Checks that need the game
+(asset integration, the package build, in-game probes) run on a maintainer's
+machine with `scripts/check.ps1`; see the [build guide](docs/BUILDING.md).
