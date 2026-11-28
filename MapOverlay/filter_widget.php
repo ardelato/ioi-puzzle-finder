@@ -370,7 +370,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         if (str_starts_with($export->ObjectName ?? '', 'SSOverlay')) { throw new RuntimeException('Widget already contains overlay filters.'); }
         $byName[$export->ObjectName] = $index + 1;
     }
-    foreach (['WBP_LargeMap_C', 'Default__WBP_LargeMap_C', 'WidgetTree', 'ComponentDelegateBinding_0', 'OnNextZoneClicked', 'ZoneNameText', 'Legend_Panel', 'VerticalBox_100', 'Border_76', 'Image_2'] as $required) {
+    foreach (['WBP_LargeMap_C', 'Default__WBP_LargeMap_C', 'WidgetTree', 'ComponentDelegateBinding_0', 'OnNextZoneClicked', 'ZoneNameText', 'Legend_Panel', 'VerticalBox_100', 'Border_76', 'Image_2', 'ScaleBox_3', 'SandboxModalContainer', 'WBP_SandboxExpanded'] as $required) {
         if (!isset($byName[$required])) { throw new RuntimeException("Map widget is missing {$required}."); }
     }
     $classIndex = $byName['WBP_LargeMap_C'];
@@ -645,12 +645,23 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $setEdges($ornamentSlot, ['Top' => ($ornament['Top'] ?? 0) + $extraDepth, 'Bottom' => ($ornament['Bottom'] ?? 0) - $extraDepth]);
     $legendItems->Data[] = OverlayProperty('Bool', 'bIsVariable', 1);
     // WBP_QuestContainer (400x800, right-anchored) follows the legend in RootPanel and swallows its
-    // clicks. Lift the legend above it, still under the fast-travel prompt (ZOrder 100); the game
-    // collapses the legend together with the quest tracker when the zone overview opens.
+    // clicks. Lift the legend above it, still under the fast-travel prompt (ZOrder 100).
     $legendRootSlot = $asset->Exports[$slotOf($legend) - 1];
     if ($legendRootSlot->OuterIndex !== $rootIndex) { throw new RuntimeException('Expected Legend_Panel directly inside the map root canvas.'); }
     $legendRootSlot->Data = array_values(array_filter($legendRootSlot->Data, static fn(object $field): bool => $field->Name !== 'ZOrder'));
     array_splice($legendRootSlot->Data, 1, 0, [OverlayProperty('Int', 'ZOrder', 90)]);
+    // The zone overview (WBP_SandboxExpanded in ScaleBox_3) and the sandbox modals share ZOrder 0
+    // with the quest tracker, so the lifted legend would cover them where they reach the right
+    // edge (any screen narrower than ultrawide). Lift both above the legend, keeping their order.
+    foreach (['ScaleBox_3', 'SandboxModalContainer'] as $above) {
+        $aboveSlot = $asset->Exports[$slotOf($asset->Exports[$byName[$above] - 1]) - 1];
+        if ($aboveSlot->OuterIndex !== $rootIndex) { throw new RuntimeException("Expected {$above} directly inside the map root canvas."); }
+        $aboveSlot->Data = array_values(array_filter($aboveSlot->Data, static fn(object $field): bool => $field->Name !== 'ZOrder'));
+        array_splice($aboveSlot->Data, 1, 0, [OverlayProperty('Int', 'ZOrder', 95)]);
+    }
+    if ($asset->Exports[$slotOf($asset->Exports[$byName['WBP_SandboxExpanded'] - 1]) - 1]->OuterIndex !== $byName['ScaleBox_3']) {
+        throw new RuntimeException('Expected the zone overview inside ScaleBox_3.');
+    }
     $variable('VerticalBox_100', 'VerticalBox');
     $legendSlot = static function (string $name, int $content, array $offsets, float $anchorBottom) use ($asset, $appendWidget, $legendIndex, $legend, $margin): int {
         $slot = $appendWidget('CanvasPanelSlot', $name, $legendIndex, [

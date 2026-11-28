@@ -208,6 +208,10 @@ try {
     CheckFilter($details->panelHost === 'Legend_Panel' && $details->tabNames === ['Legend', 'Puzzles', 'Radar'] && !isset($exports['SSOverlayShowFilters']) && !isset($exports['SSOverlayTogglePanel']), 'Map controls must be legend tabs, not a floating toggle.');
     $legendRootSlot = $generated->Exports[$slotOf($exports['Legend_Panel']) - 1];
     CheckFilter(array_column($legendRootSlot->Data, 'Value', 'Name')['ZOrder'] === 90 && $details->panelHostZOrder === 90, 'Legend tabs must sit above the quest tracker that overlaps them, below the fast-travel prompt.');
+    $propsOf = static fn(object $export): array => array_column($export->Data, 'Value', 'Name');
+    foreach (['ScaleBox_3', 'SandboxModalContainer'] as $above) {
+        CheckFilter($propsOf($generated->Exports[$slotOf($exports[$above]) - 1])['ZOrder'] === 95, 'The zone overview and sandbox modals must sit above the legend tabs, below the fast-travel prompt.');
+    }
     $tickBytecode = json_encode($exports['Tick']->ScriptBytecode, JSON_THROW_ON_ERROR);
     foreach (['DisableInteraction', 'EnableInteraction', 'IsHovered'] as $method) {
         $import = array_search($method, array_column($generated->Imports, 'ObjectName'), true);

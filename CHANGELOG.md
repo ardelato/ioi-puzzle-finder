@@ -14,6 +14,8 @@
   The package shrinks from 39 MB to 15 MB.
 - Map pin hover labels now separate their parts with hyphens instead of
   vertical bars, for example "Logic Grid #4 - Static - Location".
+- The expanded zone view now draws on top of the map's Puzzles panel. On
+  screens narrower than ultrawide the panel covered its right side.
 
 ## 0.2.0 (2026-11-25)
 
