@@ -466,8 +466,8 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     uasort($catalog, static fn(array $a, array $b): int => strcasecmp($a['name'], $b['name']));
     $counts = $document->counts ?? new stdClass();
     $filters = [];
-    foreach (['spawn' => 'Show random-spot puzzles'] as $source => $label) {
-        $filters[] = ['key' => $source, 'group' => 'source', 'label' => $label, 'default' => false,
+    foreach (['spawn' => 'Show daily puzzles'] as $source => $label) {
+        $filters[] = ['key' => $source, 'group' => 'source', 'label' => $label, 'default' => true,
             'state' => 'SSOverlaySource_' . $source, 'tag' => 'SaveStats.Source.' . $source];
     }
     $filters[] = ['key' => 'hideDone', 'group' => 'view', 'label' => 'Hide completed', 'default' => false,
@@ -1168,18 +1168,18 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $bindClick('SSOverlayButton' . $action, $name);
     }
     // Rows follow the map's selected zone: only types with fixed or eligible Hub puzzles there are listed.
-    $zonePresence = [];
+    // Static puzzles list a type always; daily ones (fixed-spot or random-spot) only while daily puzzles are on.
+    $zonePresence = $dailyPresence = [];
     foreach ((array)($document->markers ?? []) as $marker) {
         $zone = $marker->zoneIndex ?? null;
-        $eligible = ($marker->group ?? '') === 'static' || (($marker->group ?? '') === 'hub' && ($marker->hubAvailabilityZone ?? 0) > 0);
-        if (is_int($zone) && $zone > 0 && $eligible && is_string($marker->ptype ?? null)) { $zonePresence[$marker->ptype][$zone] = true; }
+        if (!is_int($zone) || $zone <= 0 || !is_string($marker->ptype ?? null)) { continue; }
+        if (($marker->group ?? '') === 'static') { $zonePresence[$marker->ptype][$zone] = true; }
+        if (($marker->group ?? '') === 'hub' && ($marker->hubAvailabilityZone ?? 0) > 0) { $dailyPresence[$marker->ptype][$zone] = true; }
     }
-    // Random-spot sites list a type in zones without a located puzzle, but only while sites are shown.
-    $sitePresence = [];
     foreach ((array)($document->spawnSites ?? []) as $site) {
         $zone = $site->zoneIndex ?? null;
         if (!is_int($zone) || $zone <= 0) { continue; }
-        foreach ((array)($site->allowedTypes ?? []) as $type) { if (is_string($type) && !isset($zonePresence[$type][$zone])) { $sitePresence[$type][$zone] = true; } }
+        foreach ((array)($site->allowedTypes ?? []) as $type) { if (is_string($type)) { $dailyPresence[$type][$zone] = true; } }
     }
     $zoneFunction = count($asset->Exports) + 1;
     $zl = static fn(string $name): object => FilterVariable($zoneFunction, $name);
@@ -1240,7 +1240,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             $present = FilterCall($native['BooleanOR'], [$present, FilterCall($native['EqualEqual_IntInt'], [$zoneState(), FilterExpr('IntConst', ['Value' => $zone])])]);
         }
         $sites = null;
-        foreach (array_keys($sitePresence[$filter['key']] ?? []) as $zone) {
+        foreach (array_keys($dailyPresence[$filter['key']] ?? []) as $zone) {
             $match = FilterCall($native['EqualEqual_IntInt'], [$zoneState(), FilterExpr('IntConst', ['Value' => $zone])]);
             $sites = $sites === null ? $match : FilterCall($native['BooleanOR'], [$sites, $match]);
         }
@@ -1394,7 +1394,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'StoredOptions', 'BooleanExpression' => FilterCall($native['EqualEqual_StrStr'], [$il('Catalog'), FilterExpr('StringConst', ['Value' => RadarSettingsCatalogKey()])])]),
         $ilet('SelectedMask', $stored('SelectedMask')),
         ['label' => 'StoredOptions'],
-        $setState('SSOverlaySource_spawn', $stored('IncludeSites')),
+        $setState('SSOverlaySource_spawn', $stored('ShowDaily')),
         $setState('SSOverlayRadarEnabled', $stored('Enabled')),
         $setState('SSOverlayView_hideDone', $stored('HideDone')),
     ];
@@ -1543,7 +1543,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $asset->NameMap = array_values(array_unique($asset->NameMap));
     return [$asset, ['functionNames' => $functions, 'checkboxNames' => $checkboxes, 'buttonNames' => $buttons, 'widgetNames' => $newExports,
         'refreshFunction' => $refreshName, 'refreshFunctionIndex' => $refreshIndex, 'functionBytecodeSizes' => array_column(array_values(array_filter($asset->Exports, static fn(object $e): bool => in_array($e->ObjectName, $functions, true))), 'ScriptBytecodeSize', 'ObjectName'),
-        'sourceDefaults' => ['static' => true, 'hub' => true, 'spawn' => false], 'typeKeys' => array_keys($catalog),
+        'sourceDefaults' => ['static' => true, 'hub' => true, 'spawn' => true], 'typeKeys' => array_keys($catalog),
         'visibilityRule' => 'selected type matches AND (static OR hub OR random-spot sites enabled) AND a random-spot site holds a live unsolved puzzle of a selected type (radar SSRadarIsSiteLive) AND puzzle is not live-completed AND Pentad relic belongs to the active positive puzzle ID without positive collected proof AND verified dynamic Hub puzzle is available when native authority is ready; none selected hides every overlay marker', 'selectionMode' => 'any-or-none', 'selectionMask' => 'SSRadarSelectedMask', 'typeBits' => array_combine(array_column($typeFilters, 'key'), array_map(static fn(array $filter): int => OverlayTypeBit($filter['key']), $typeFilters)), 'nativeProperty' => 'MarkerEmitter.Marker.VisibleOnMap',
         'pins' => ['count' => count($pinData['x']), 'groups' => count($pinData['groupStart']) - 1, 'zonesPerType' => OVERLAY_PIN_ZONES, 'members' => count($pinData['members']),
             'visibilityFunction' => 'SSOverlayPinVisible', 'setFunction' => 'SSOverlaySetPin', 'hideFunction' => 'SSOverlayHidePins', 'dropFunction' => 'SSOverlayDropPins', 'hostTag' => OVERLAY_PIN_HOST],
@@ -1559,7 +1559,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             'selectedFunctions' => array_map(static fn(string $action): string => 'SSOverlayKeySelected' . $action, array_keys($keyActions)),
             'displayFunction' => 'SSOverlayShowKeys', 'resetButton' => 'SSOverlayKeysReset', 'rebind' => 'SSRadarRebind', 'rejected' => ['Escape (cancels)', 'mouse buttons', 'modifier keys']],
         'settingsFallback' => ['slot' => RADAR_SETTINGS_SLOT, 'class' => RADAR_SETTINGS_CLASS, 'rule' => 'OnInitialized pulls from the radar, else reads the saved slot'],
-        'radarKeyboardHint' => 'Rebindable on the Radar tab; defaults F8 show / hide radar; F3 / F4 zoom in / out; F10 cycle size','panelHost' => 'Legend_Panel', 'panelHostZOrder' => 90, 'zoneFunction' => 'SSOverlayRefreshZone', 'countsFunction' => 'SSOverlayRefreshCounts', 'countsSource' => 'SSRadarRequestCounts -> SSRadarCountLeft/SSRadarCountTotal indexed by catalog position', 'zonePresence' => array_map(static fn(array $zones): array => array_keys($zones), $zonePresence), 'sitePresence' => array_map(static fn(array $zones): array => array_keys($zones), $sitePresence), 'tabNames' => array_keys($tabs), 'typeOrder' => 'display name', 'runtimeVerified' => false]];
+        'radarKeyboardHint' => 'Rebindable on the Radar tab; defaults F8 show / hide radar; F3 / F4 zoom in / out; F10 cycle size','panelHost' => 'Legend_Panel', 'panelHostZOrder' => 90, 'zoneFunction' => 'SSOverlayRefreshZone', 'countsFunction' => 'SSOverlayRefreshCounts', 'countsSource' => 'SSRadarRequestCounts -> SSRadarCountLeft/SSRadarCountTotal indexed by catalog position', 'zonePresence' => array_map(static fn(array $zones): array => array_keys($zones), $zonePresence), 'dailyPresence' => array_map(static fn(array $zones): array => array_keys($zones), $dailyPresence), 'tabNames' => array_keys($tabs), 'typeOrder' => 'display name', 'runtimeVerified' => false]];
 }
 
 function FilterWidgetTemporary(string $target): string

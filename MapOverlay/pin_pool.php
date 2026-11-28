@@ -235,12 +235,14 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         $let('FocusId', FilterContext($s('SSOverlayRadarState'), FilterVariable($native['RadarClass'], 'SSRadarFocusPuzzleId', true), FilterPointer($native['RadarClass'], 'SSRadarFocusPuzzleId'))),
         $unless($call('Greater_IntInt', [$l('FocusId'), $int(0)]), 'Hidden'),
         $return($radar('SSRadarIsPentadRelicVisible', [$l('Puzzle'), $l('Relic')], $fn)),
-        // A Hub puzzle shows only while the game has it out.
+        // A daily (Hub) puzzle shows only while daily puzzles are on and the game has it out.
         ['label' => 'Hub'], $get('HubZone', 'Zone'),
         $unless($call('Greater_IntInt', [$l('Zone'), $int(0)]), 'Visible'),
+        $unless($s('SSOverlaySource_spawn'), 'Hidden'),
         $return($radar('SSRadarIsPuzzleAvailable', [$l('Puzzle'), $l('Zone')], $fn)),
-        // Without the compass nothing is known: sites and relics hide, the rest show.
-        ['label' => 'NoRadar'], $get('Site', 'Site'), $unless($call('Greater_IntInt', [$l('Site'), $int(0)]), 'NoRadarRelic'), $jump('Hidden'),
+        // Without the compass nothing is known: sites, daily puzzles and relics hide, the rest show.
+        ['label' => 'NoRadar'], $get('Site', 'Site'), $unless($call('Greater_IntInt', [$l('Site'), $int(0)]), 'NoRadarDaily'), $jump('Hidden'),
+        ['label' => 'NoRadarDaily'], $get('HubZone', 'Zone'), $unless($call('Greater_IntInt', [$l('Zone'), $int(0)]), 'NoRadarRelic'), $jump('Hidden'),
         ['label' => 'NoRadarRelic'], $get('Relic', 'Relic'), $unless($call('Greater_IntInt', [$l('Relic'), $int(0)]), 'Visible'), $jump('Hidden'),
         ['label' => 'Visible'], $return(FilterExpr('True')),
         ['label' => 'Hidden'], $return(FilterExpr('False')), FilterExpr('EndOfScript'),

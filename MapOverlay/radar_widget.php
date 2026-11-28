@@ -403,7 +403,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $visible = static fn(string $name, int $value): object => $b->method($state($name), 'Widget', 'SetVisibility', [FilterExpr('ByteConst', ['Value' => $value])]);
     $bool = static fn(bool $value): object => FilterExpr($value ? 'True' : 'False');
     $b->scalar('Int', 'SSRadarSelectedMask', 0);
-    foreach (['SSRadarIncludeSites' => false, 'SSRadarEnabled' => true, 'SSRadarDirty' => true, 'SSRadarScanActive' => false,
+    foreach (['SSRadarIncludeSites' => true, 'SSRadarEnabled' => true, 'SSRadarDirty' => true, 'SSRadarScanActive' => false,
         'SSRadarProgressAvailable' => false, 'SSRadarMapProgressDirty' => true, 'SSRadarMapOpen' => false] as $n => $v) { $b->scalar('Bool', $n, $v ? 1 : 0); }
     foreach (range(1, 5) as $relic) { $b->scalar('Bool', 'SSRadarPentadFound' . $relic, 0); }
     $b->scalar('Bool', 'SSRadarAvailabilityReady', 0);
@@ -627,24 +627,26 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $availabilityLet = static fn(string $n, object $v): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $p($n), 'Expression' => $v]);
     $availabilityQuery = [$unless($math('Greater_IntInt', $p('PuzzleId'), $i(0)), 'Visible'),
         $unless($math('BooleanAND', $math('GreaterEqual_IntInt', $p('AvailabilityZone'), $i(2)), $math('LessEqual_IntInt', $p('AvailabilityZone'), $i(6))), 'Visible'),
-        $unless($state('SSRadarAvailabilityReady'), 'Visible'),
+        $unless($state('SSRadarAvailabilityReady'), 'Unknown'),
         $availabilityLet('Source', $database()), $availabilityLet('World', $worldAnchor()), $availabilityLet('Player', $availabilityPlayer()),
-        $unless($b->call('KismetSystemLibrary', 'IsValid', [$p('Source')]), 'Visible'),
-        $unless($b->call('KismetSystemLibrary', 'IsValid', [$p('World')]), 'Visible'),
-        $unless($b->call('KismetSystemLibrary', 'IsValid', [$p('Player')]), 'Visible'),
-        $unless($math('EqualEqual_ObjectObject', $p('Source'), $state('SSRadarAvailabilitySource')), 'Visible'),
-        $unless($math('EqualEqual_ObjectObject', $p('World'), $state('SSRadarAvailabilityWorld')), 'Visible'),
-        $unless($math('EqualEqual_ObjectObject', $p('Player'), $state('SSRadarAvailabilityPlayer')), 'Visible'),
-        $unless($availabilityProperty($p('Source'), 'PuzzleDatabase', 'bInitialized'), 'Visible'),
-        $unless($math('EqualEqual_IntInt', $availabilityProperty($p('Source'), 'PuzzleDatabase', 'groupLifespan'), $state('SSRadarAvailabilityLifespan')), 'Visible'),
+        $unless($b->call('KismetSystemLibrary', 'IsValid', [$p('Source')]), 'Unknown'),
+        $unless($b->call('KismetSystemLibrary', 'IsValid', [$p('World')]), 'Unknown'),
+        $unless($b->call('KismetSystemLibrary', 'IsValid', [$p('Player')]), 'Unknown'),
+        $unless($math('EqualEqual_ObjectObject', $p('Source'), $state('SSRadarAvailabilitySource')), 'Unknown'),
+        $unless($math('EqualEqual_ObjectObject', $p('World'), $state('SSRadarAvailabilityWorld')), 'Unknown'),
+        $unless($math('EqualEqual_ObjectObject', $p('Player'), $state('SSRadarAvailabilityPlayer')), 'Unknown'),
+        $unless($availabilityProperty($p('Source'), 'PuzzleDatabase', 'bInitialized'), 'Unknown'),
+        $unless($math('EqualEqual_IntInt', $availabilityProperty($p('Source'), 'PuzzleDatabase', 'groupLifespan'), $state('SSRadarAvailabilityLifespan')), 'Unknown'),
         $availabilityLet('PuzzleData', $b->call('SophiaGameplayStatics', 'GetPuzzleData', [FilterExpr('Self'), $p('PuzzleId')])),
-        $unless($b->call('KismetSystemLibrary', 'IsValid', [$p('PuzzleData')]), 'Visible')];
+        $unless($b->call('KismetSystemLibrary', 'IsValid', [$p('PuzzleData')]), 'Unknown')];
     foreach (range(2, 6) as $zone) {
         $availabilityQuery = [...$availabilityQuery, $unless($math('EqualEqual_IntInt', $p('AvailabilityZone'), $i($zone)), 'Zone' . ($zone + 1)),
-            $unless($state('SSRadarAvailabilityZoneReady' . $zone), 'Visible'),
+            $unless($state('SSRadarAvailabilityZoneReady' . $zone), 'Unknown'),
             FilterExpr('Return', ['ReturnExpression' => $array('Array_Contains', $state('SSRadarAvailableZone' . $zone), $p('PuzzleData'))]), ['label' => 'Zone' . ($zone + 1)]];
     }
-    $b->define('SSRadarIsPuzzleAvailable', ['PuzzleId' => 'Int', 'AvailabilityZone' => 'Int'], ['Source' => 'Object', 'World' => 'Object', 'Player' => 'Object', 'PuzzleData' => 'Object'], [...$availabilityQuery, ['label' => 'Visible'], FilterExpr('Return', ['ReturnExpression' => $bool(true)])], null, 'Bool');
+    $b->define('SSRadarIsPuzzleAvailable', ['PuzzleId' => 'Int', 'AvailabilityZone' => 'Int'], ['Source' => 'Object', 'World' => 'Object', 'Player' => 'Object', 'PuzzleData' => 'Object'], [...$availabilityQuery, ['label' => 'Visible'], FilterExpr('Return', ['ReturnExpression' => $bool(true)]),
+        // Until the game's list of what's out is in, a daily puzzle stays hidden rather than flashing up.
+        ['label' => 'Unknown'], FilterExpr('Return', ['ReturnExpression' => $bool(false)])], null, 'Bool');
     foreach ($b->asset->Exports[$fn - 1]->LoadedProperties as $property) {
         $type = ['Source' => 'PuzzleDatabase', 'World' => 'GameModeBase', 'Player' => 'SophiaCharacter', 'PuzzleData' => 'PuzzleData'][$property->Name] ?? null;
         if ($type !== null) { $property->PropertyClass = $b->native[$type]; }
@@ -863,6 +865,8 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $unless($math('LessEqual_FloatFloat', $l('Distance'), $math('Multiply_FloatFloat', $state('SSRadarRadiusCm'), $state('SSRadarRadiusCm'))), 'Loop'),
         $unless($localCall('SSRadarMatchesPentadFocus', [$l('Point'), $l('PuzzleId')]), 'Loop'),
         $array('Array_Get', $state('SSRadarHubAvailabilityZones'), $l('Point'), $l('AvailabilityZone')),
+        // Daily (Hub) puzzles show only while daily puzzles are on.
+        $unless($math('BooleanOR', $state('SSRadarIncludeSites'), $math('LessEqual_IntInt', $l('AvailabilityZone'), $i(0))), 'Loop'),
         $unless($localCall('SSRadarIsPuzzleAvailable', [$l('PuzzleId'), $l('AvailabilityZone')]), 'Loop'),
         $unless($math('Not_PreBool', $localCall('SSRadarIsSolved', [$l('PuzzleId')])), 'Loop'),
         $array('Array_Get', $state('SSRadarRanks'), $l('Point'), $l('Rank')), $let('Insert', $i(0)),
