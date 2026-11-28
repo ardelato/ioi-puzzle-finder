@@ -225,8 +225,11 @@ CheckRadarHud(str_contains($load, '"Value":"' . RadarSettingsCatalogKey() . '"')
     'Loading must drop masks from another catalog, keep defaults for unknown keys, and leave the revision untouched.');
 CheckRadarHud($radarExports['OnInitialized']->ScriptBytecode[0]->StackNode === $exportIndex('SSRadarLoadSettings'), 'Settings must load before the first view is applied.');
 foreach ($radarManifest['settings']['savedBy'] as $writer) {
-    CheckRadarHud(str_contains($codeOf($writer), '"StackNode":' . $exportIndex('SSRadarSaveSettings') . ','), "{$writer} must save the settings.");
+    // Frequent changes ask for a save a second later; rebinding saves at once.
+    CheckRadarHud(str_contains($codeOf($writer), '"StackNode":' . $exportIndex('SSRadarSaveSettings') . ',') || str_contains($codeOf($writer), '"StackNode":' . $exportIndex('SSRadarRequestSave') . ','), "{$writer} must save the settings.");
 }
+CheckRadarHud(str_contains($codeOf('SSRadarTick'), '"StackNode":' . $exportIndex('SSRadarSaveSettings') . ',') && str_contains($codeOf('Destruct'), '"StackNode":' . $exportIndex('SSRadarSaveSettings') . ','),
+    'A requested save must be written by the tick, and flushed when the compass goes away.');
 $settingsClassImport = $importNamed(RADAR_SETTINGS_CLASS, 'BlueprintGeneratedClass');
 CheckRadarHud($outerName($settingsClassImport) === RADAR_SETTINGS_PACKAGE, 'The radar must use the settings SaveGame class.');
 $settingsAsset = BuildRadarSettingsAsset($radarBase);
@@ -272,12 +275,24 @@ CheckRadarHud(isset($liveFunctions['SSRadarRefreshSites'], $liveFunctions['SSRad
 $liveResult = static fn(string $fn): string => array_column($liveFunctions[$fn]->LoadedProperties, null, 'Name')['ReturnValue']->SerializedType;
 CheckRadarHud($liveResult('SSRadarSitePuzzle') === 'IntProperty' && str_contains($liveFunctions['SSRadarSitePuzzle']->FunctionFlags, 'FUNC_HasOutParms')
     && $liveResult('SSRadarIsSiteLive') === 'BoolProperty', 'SSRadarSitePuzzle returns an Int puzzle ID; SSRadarIsSiteLive returns a Bool.');
-CheckRadarHud($liveValues('SSRadarLiveIds') === [30, 31] && $liveValues('SSRadarLiveTypes') === $liveIndex['liveTypes'] && $liveValues('SSRadarSiteTypeBits') === $liveIndex['siteTypeBits']
+[$liveById, $liveCellStart] = RadarLiveSiteTables($liveIndex);
+CheckRadarHud($liveValues('SSRadarLiveTypeById') === $liveById && count($liveById) === 32 && $liveById[30] === $liveIndex['liveTypes'][0] + 1 && $liveById[29] === 0
+    && $liveValues('SSRadarSiteCellStart') === $liveCellStart && $liveValues('SSRadarSiteTypeBits') === $liveIndex['siteTypeBits']
     && count($liveValues('SSRadarSiteOccupant')) === 3 && count($liveValues('SSRadarSiteZeros')) === 3 && $liveValues('SSRadarSiteNumbers') === $liveIndex['siteNumbers']
     && $liveValues('SSRadarSiteLookupKeys') === $liveIndex['siteLookupKeys'] && array_column($liveDefaults['SSRadarSiteX']->Value, 'Value') === $liveIndex['siteX'], 'Live-site tables must be baked from the radar index.');
 CheckRadarHud($liveDefaults['SSRadarSitesReady']->Value === 0 && $liveDefaults['SSRadarSiteZoneCursor']->Value === -1, 'Sites start hidden until a full live pass is in.');
 $refreshCode = json_encode($liveFunctions['SSRadarRefreshSites']->ScriptBytecode, JSON_THROW_ON_ERROR);
-foreach (['"sandboxZones"', '"spawnedPuzzles"', '"KrakenId"', '"SSRadarLiveIds"', '"SSRadarSiteLookupKeys"', '"SSRadarIncludeSites"', '"SSRadarSiteWork"'] as $needle) {
+// The pass looks puzzles and cells up directly, and rests after a pass that changed nothing.
+$liveCalled = [];
+$walkCalls = static function (mixed $value) use (&$walkCalls, &$liveCalled, $liveRadar): void {
+    if (is_object($value)) {
+        if (isset($value->StackNode) && is_int($value->StackNode) && $value->StackNode < 0) { $liveCalled[$liveRadar->Imports[-1 - $value->StackNode]->ObjectName] = true; }
+        foreach ((array)$value as $child) { $walkCalls($child); }
+    } elseif (is_array($value)) { foreach ($value as $child) { $walkCalls($child); } }
+};
+$walkCalls($liveFunctions['SSRadarRefreshSites']->ScriptBytecode);
+CheckRadarHud(isset($liveCalled['Array_Get'], $liveCalled['K2_GetActorLocation']) && !isset($liveCalled['Array_Find']), 'Live-site refresh must look up directly, never search arrays linearly.');
+foreach (['"sandboxZones"', '"spawnedPuzzles"', '"KrakenId"', '"SSRadarLiveTypeById"', '"SSRadarSiteCellStart"', '"SSRadarSiteLookupKeys"', '"SSRadarIncludeSites"', '"SSRadarSiteWork"', '"SSRadarSiteRest"'] as $needle) {
     CheckRadarHud(str_contains($refreshCode, $needle), 'Live-site refresh must read ' . $needle . '.');
 }
 $importNames = array_map(static fn(object $import): string => $import->ObjectName, $liveRadar->Imports);
@@ -285,4 +300,23 @@ CheckRadarHud(in_array('SophiaGameState', $importNames, true) && in_array('Sandb
 CheckRadarHud($calls('SSRadarUpdate', 'SSRadarRefreshSites') && $calls('SSRadarScan', 'SSRadarSitePuzzle') && $calls('SSRadarRender', 'SSRadarSitePuzzle') && $calls('SSRadarIsSiteLive', 'SSRadarIsSolved'),
     'Update must refresh sites; scan and render must ask SSRadarSitePuzzle; the map query must hide solved puzzles.');
 CheckRadarHud(($liveManifest['liveSites']['sites'] ?? 0) === 2 && $liveManifest['liveSites']['randomSpotHubIds'] === 2 && $liveManifest['liveSites']['actorsPerRefresh'] === 128 && $liveManifest['liveSites']['matchRadiusCm'] === 400, 'Radar manifest must describe the live-site contract.');
+// Every local a radar function's bytecode names must be one of that function's properties;
+// the game only warns about a missing one, then runs the code against nothing.
+foreach ([$radar, $liveRadar] as $checkedRadar) {
+    foreach ($checkedRadar->Exports as $n => $export) {
+        if (!str_contains($export->{'$type'} ?? '', 'FunctionExport')) { continue; }
+        $own = array_flip(array_column($export->LoadedProperties ?? [], 'Name'));
+        $missing = [];
+        $scan = static function (mixed $value) use (&$scan, &$missing, $own, $n): void {
+            if (is_object($value)) {
+                if (($value->{'$type'} ?? '') === 'UAssetAPI.Kismet.Bytecode.KismetPropertyPointer, UAssetAPI' && ($value->New->ResolvedOwner ?? null) === $n + 1) {
+                    foreach ($value->New->Path as $name) { if (!isset($own[$name])) { $missing[] = $name; } }
+                }
+                foreach ((array)$value as $child) { $scan($child); }
+            } elseif (is_array($value)) { foreach ($value as $child) { $scan($child); } }
+        };
+        $scan($export->ScriptBytecode ?? []);
+        CheckRadarHud($missing === [], $export->ObjectName . ' references missing locals: ' . implode(', ', array_unique($missing)));
+    }
+}
 echo "HUD radar embedding checks passed: native functions, lifecycle host, input transparency, placement, duplicate rejection, the multi-type selection mask, map markers, live random-spot sites, rebindable keys and saved settings.\n";

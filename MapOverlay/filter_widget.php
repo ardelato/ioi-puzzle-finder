@@ -207,13 +207,20 @@ function FilterRadarLookupCode(int $owner, int $function, array $native): array
     $jump = static fn(string $target): object => FilterExpr('Jump', ['CodeOffset' => 0, '__target' => $target]);
     $method = static fn(string $object, string $name, string $result): object => FilterContext($local($object), FilterCall($native[$name], [], 'FinalFunction'), FilterPointer($function, $result));
     return FilterCompileCode([
-        $setRadar(FilterExpr('ObjectConst', ['Value' => 0])),
         $assign('CurrentPlayer', FilterCall($native['GetPlayerController'], [FilterExpr('Self'), FilterExpr('IntConst', ['Value' => 0])])),
         $unless($valid('CurrentPlayer'), 'Discover'),
         $assign('CurrentHud', FilterExpr('DynamicCast', ['ClassPtr' => $native['SophiaHUD'], 'TargetExpression' => $method('CurrentPlayer', 'GetHUD', 'CurrentHud')])),
         $unless($valid('CurrentHud'), 'Discover'),
         $assign('ExpectedOwner', FilterContext($local('CurrentHud'), FilterVariable($native['SophiaHUD'], 'GameHUDBaseWidget', true), FilterPointer($native['SophiaHUD'], 'GameHUDBaseWidget'))),
+        // Keep the compass already found while it still belongs to the current HUD; searching
+        // every widget of its class on each sync is the expensive part.
+        $unless(FilterCall($native['IsValid'], [$radar]), 'Discover'),
+        $unless($valid('ExpectedOwner'), 'Discover'),
+        $assign('OwnerObject', FilterCall($native['GetOuterObject'], [FilterCall($native['GetOuterObject'], [$radar])])),
+        $unless(FilterCall($native['EqualEqual_ObjectObject'], [$local('OwnerObject'), $local('ExpectedOwner')]), 'Discover'),
+        $jump('Done'),
         ['label' => 'Discover'],
+        $setRadar(FilterExpr('ObjectConst', ['Value' => 0])),
         FilterCall($native['GetAllWidgetsOfClass'], [FilterExpr('Self'), $local('RadarWidgets'), FilterExpr('ObjectConst', ['Value' => $native['RadarClass']]), FilterExpr('False')]),
         $assign('RadarIndex', FilterExpr('IntConst', ['Value' => 0])), ['label' => 'Candidate'],
         $unless(FilterCall($native['Less_IntInt'], [$local('RadarIndex'), FilterCall($native['Array_Length'], [$local('RadarWidgets')])]), 'Done'),
