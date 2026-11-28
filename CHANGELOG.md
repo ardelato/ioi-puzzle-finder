@@ -16,6 +16,9 @@
   vertical bars, for example "Logic Grid #4 - Static - Location".
 - The expanded zone view now draws on top of the map's Puzzles panel. On
   screens narrower than ultrawide the panel covered its right side.
+- Clicks in the Puzzles panel no longer pass through to the map. A left,
+  right or middle click on a gap between rows, on any tab, used to open or
+  move whatever sat on the map underneath.
 
 ## 0.2.0 (2026-11-25)
 
