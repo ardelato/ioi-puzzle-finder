@@ -102,6 +102,17 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
     }
     ksort($icons);
     if (array_keys($icons) !== range(0, count($icons) - 1)) { throw new RuntimeException('Pin icon numbers must run from 0 without gaps.'); }
+    // Then each type's map pin: entry count + n is the teal-rim (daily) pin of entry n,
+    // twice the count + n its gold-rim (static) pin.
+    $typeIcons = count($icons);
+    foreach (GetOverlayTypes() as $info) {
+        foreach ([1 => OverlayDailyIconAsset($info['iconAsset']), 2 => OverlayStaticIconAsset($info['iconAsset'])] as $set => $pinAsset) {
+            $package = OverlayImport($asset, '/Game/ASophia/UI/HUD/Markers/Textures/' . $pinAsset, 0, '/Script/CoreUObject', 'Package');
+            $icons[$set * $typeIcons + OverlayPinIconNumber($info['iconAsset'])] = OverlayImport($asset, $pinAsset, $package, '/Script/Engine', 'Texture2D');
+            array_push($asset->NameMap, '/Game/ASophia/UI/HUD/Markers/Textures/' . $pinAsset, $pinAsset);
+        }
+    }
+    ksort($icons);
 
     $field = static function (string $kind, string $name, string $flags = 'CPF_None', ?int $class = null) use ($asset, $templates): object {
         $template = match ($kind) { 'Bool' => $templates['BoolProperty'], 'Object', 'Array' => $templates[$kind . 'Property'], default => $templates['IntProperty'] };
@@ -145,6 +156,11 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
     $arrayField('Int', 'SSOverlayPinOwners', []);
     $arrayField('Object', 'SSOverlayPinSlots', [], $native['MarkerEmitter']);
     $arrayField('Object', 'SSOverlayPinIcons', array_values($icons), $native['Texture2D']);
+    // Type names by icon number, for a random-spot site's label once its puzzle is known.
+    $names = [];
+    foreach (GetOverlayTypes() as $info) { $names[OverlayPinIconNumber($info['iconAsset'])] = $info['name'] . ' - Daily'; }
+    ksort($names);
+    $arrayField('Str', 'SSOverlayPinIconNames', array_values($names));
     $arrayField('Object', 'SSOverlayPinHosts', [], $native['Actor']);
     $class->LoadedProperties[] = $field('Int', 'SSOverlayPinUsed');
     $class->LoadedProperties[] = $field('Bool', 'SSOverlayPinsReady');
@@ -235,12 +251,14 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         $let('FocusId', FilterContext($s('SSOverlayRadarState'), FilterVariable($native['RadarClass'], 'SSRadarFocusPuzzleId', true), FilterPointer($native['RadarClass'], 'SSRadarFocusPuzzleId'))),
         $unless($call('Greater_IntInt', [$l('FocusId'), $int(0)]), 'Hidden'),
         $return($radar('SSRadarIsPentadRelicVisible', [$l('Puzzle'), $l('Relic')], $fn)),
-        // A Hub puzzle shows only while the game has it out.
+        // A daily (Hub) puzzle shows only while daily puzzles are on and the game has it out.
         ['label' => 'Hub'], $get('HubZone', 'Zone'),
         $unless($call('Greater_IntInt', [$l('Zone'), $int(0)]), 'Visible'),
+        $unless($s('SSOverlaySource_spawn'), 'Hidden'),
         $return($radar('SSRadarIsPuzzleAvailable', [$l('Puzzle'), $l('Zone')], $fn)),
-        // Without the compass nothing is known: sites and relics hide, the rest show.
-        ['label' => 'NoRadar'], $get('Site', 'Site'), $unless($call('Greater_IntInt', [$l('Site'), $int(0)]), 'NoRadarRelic'), $jump('Hidden'),
+        // Without the compass nothing is known: sites, daily puzzles and relics hide, the rest show.
+        ['label' => 'NoRadar'], $get('Site', 'Site'), $unless($call('Greater_IntInt', [$l('Site'), $int(0)]), 'NoRadarDaily'), $jump('Hidden'),
+        ['label' => 'NoRadarDaily'], $get('HubZone', 'Zone'), $unless($call('Greater_IntInt', [$l('Zone'), $int(0)]), 'NoRadarRelic'), $jump('Hidden'),
         ['label' => 'NoRadarRelic'], $get('Relic', 'Relic'), $unless($call('Greater_IntInt', [$l('Relic'), $int(0)]), 'Visible'), $jump('Hidden'),
         ['label' => 'Visible'], $return(FilterExpr('True')),
         ['label' => 'Hidden'], $return(FilterExpr('False')), FilterExpr('EndOfScript'),
@@ -258,6 +276,7 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         $field('Int', 'Slot'), $field('Int', 'Icon'), $field('Object', 'Emitter', 'CPF_None', $native['MarkerEmitter']),
         $field('Object', 'Texture', 'CPF_None', $native['Texture2D']),
         $field('Str', 'Label'), $field('Float', 'X'), $field('Float', 'Y'), $field('Float', 'Z'),
+        $field('Int', 'Zone'), $field('Int', 'Site'), $field('Int', 'SiteIcon'), $field('Int', 'ReturnValue'), $field('Str', 'SiteName'),
     ], [
         $unless($call('BooleanAND', [$call('GreaterEqual_IntInt', [$l('Pin'), $int(0)]), $call('Less_IntInt', [$l('Pin'), $call('Array_Length', [$s('SSOverlayPinSlot')])])]), 'Done'),
         // The host actor is found once, the first time any pin is set.
@@ -289,10 +308,28 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         $call('Array_Get', [$s('SSOverlayPinSlots'), $s('SSOverlayPinUsed'), $l('Emitter')]),
         $unless($call('IsValid', [$l('Emitter')]), 'Done'),
         $get('Icon', 'Icon'),
+        // A daily (Hub) pin takes its type's teal-rim pin, any other the gold-rim one.
+        $get('HubZone', 'Zone'),
+        $unless($call('Greater_IntInt', [$l('Zone'), $int(0)]), 'StaticPin'),
+        $let('Icon', $call('Add_IntInt', [$l('Icon'), $int($typeIcons)])), $jump('PinSet'),
+        ['label' => 'StaticPin'], $let('Icon', $call('Add_IntInt', [$l('Icon'), $int(2 * $typeIcons)])),
+        ['label' => 'PinSet'],
+        // A random-spot site takes the teal-rim pin of the puzzle the compass found standing on it.
+        $get('Site', 'Site'),
+        $unless($call('Greater_IntInt', [$l('Site'), $int(0)]), 'SiteDone'),
+        // A site is daily: until its type is known it wears the teal-rim "?".
+        $let('Icon', $call('Add_IntInt', [$l('Icon'), $int(-$typeIcons)])),
+        $unless($call('IsValid', [$s('SSOverlayRadarState')]), 'SiteDone'),
+        $let('SiteIcon', $radar('SSRadarSiteIcon', [$l('Site')], $fn)),
+        $unless($call('GreaterEqual_IntInt', [$l('SiteIcon'), $int(0)]), 'SiteDone'),
+        $let('Icon', $call('Add_IntInt', [$l('SiteIcon'), $int($typeIcons)])),
+        $call('Array_Get', [$s('SSOverlayPinIconNames'), $l('SiteIcon'), $l('SiteName')]),
+        ['label' => 'SiteDone'],
         $unless($call('BooleanAND', [$call('GreaterEqual_IntInt', [$l('Icon'), $int(0)]), $call('Less_IntInt', [$l('Icon'), $call('Array_Length', [$s('SSOverlayPinIcons')])])]), 'Labelled'),
         $call('Array_Get', [$s('SSOverlayPinIcons'), $l('Icon'), $l('Texture')]),
         $setMember($l('Emitter'), 'mapTex', $l('Texture')),
         ['label' => 'Labelled'], $get('Label', 'Label'),
+        $unless($call('Greater_IntInt', [$call('Len', [$l('SiteName')]), $int(0)]), 'Named'), $let('Label', $l('SiteName')), ['label' => 'Named'],
         $setMember($l('Emitter'), 'MarkerName', $call('Conv_StringToText', [$l('Label')])),
         $get('X', 'X'), $get('Y', 'Y'), $get('Z', 'Z'),
         $setMember($l('Emitter'), 'MapWorldPositionOffset', $call('MakeVector', [$l('X'), $l('Y'), $l('Z')])),
@@ -305,6 +342,6 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         ['label' => 'Done'], ...FilterReturn(),
     ]);
     $asset->NameMap = array_merge($asset->NameMap, [OVERLAY_PIN_HOST, 'MapWorldPositionOffset', 'Marker', 'VisibleOnMap', 'mapTex', 'MarkerName',
-        'Array_Add', 'Array_Set', 'MakeVector', 'SSRadarIsSiteLive', 'SSRadarIsSolved', 'SSRadarIsPentadRelicVisible', 'SSRadarIsPuzzleAvailable', 'SSRadarFocusPuzzleId']);
+        'Array_Add', 'Array_Set', 'MakeVector', 'SSRadarIsSiteLive', 'SSRadarSiteIcon', 'SSRadarIsSolved', 'SSRadarIsPentadRelicVisible', 'SSRadarIsPuzzleAvailable', 'SSRadarFocusPuzzleId']);
     return ['SetPin' => $set, 'HidePins' => $hide, 'PinVisible' => $visible];
 }

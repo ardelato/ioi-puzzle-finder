@@ -466,8 +466,8 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     uasort($catalog, static fn(array $a, array $b): int => strcasecmp($a['name'], $b['name']));
     $counts = $document->counts ?? new stdClass();
     $filters = [];
-    foreach (['spawn' => 'Show random-spot puzzles'] as $source => $label) {
-        $filters[] = ['key' => $source, 'group' => 'source', 'label' => $label, 'default' => false,
+    foreach (['spawn' => 'Show daily puzzles'] as $source => $label) {
+        $filters[] = ['key' => $source, 'group' => 'source', 'label' => $label, 'default' => true,
             'state' => 'SSOverlaySource_' . $source, 'tag' => 'SaveStats.Source.' . $source];
     }
     $filters[] = ['key' => 'hideDone', 'group' => 'view', 'label' => 'Hide completed', 'default' => false,
@@ -949,9 +949,25 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $bindClick('SSOverlayTab' . $tab, 'SSOverlayShowTab' . $tab);
     }
 
+    // A row of children, the ones marked true taking the spare width (so what follows sits at the end).
+    $lineBox = static function (string $name, array $children) use ($asset, $appendWidget, $treeIndex): int {
+        $box = $appendWidget('HorizontalBox', $name, $treeIndex);
+        $slots = [];
+        foreach ($children as [$child, $fill]) {
+            $slots[] = $slot = $appendWidget('HorizontalBoxSlot', $name . 'Slot_' . $child, $box, [OverlayProperty('Object', 'Parent', $box), OverlayProperty('Object', 'Content', $child),
+                FilterEnum('VerticalAlignment', 'EVerticalAlignment', 'VAlign_Center'),
+                ...($fill ? [FilterStruct('Size', 'SlateChildSize', [OverlayProperty('Float', 'Value', 1), FilterEnum('SizeRule', 'ESlateSizeRule', 'Fill')])] : [])]);
+            $asset->Exports[$child - 1]->Data[] = OverlayProperty('Object', 'Slot', $slot);
+        }
+        $asset->Exports[$box - 1]->Data = [FilterArray('Slots', $slots)];
+        return $box;
+    };
     $zoneHeader = $text('SSOverlayZoneHeader', 'Waiting for the map...', 17, [OverlayProperty('Bool', 'bIsVariable', 1)], false);
     $variable('SSOverlayZoneHeader', 'TextBlock');
-    $addLayoutRow($zoneHeader, 2, 0);
+    // The zone's count sits at the end of its name line, like each type's at the end of its row.
+    $zoneCount = $text('SSOverlayZoneCount', '', 14, [FilterEnum('Justification', 'ETextJustify', 'Right'), OverlayProperty('Bool', 'bIsVariable', 1)], false);
+    $variable('SSOverlayZoneCount', 'TextBlock');
+    $addLayoutRow($lineBox('SSOverlayZoneLine', [[$zoneHeader, true], [$zoneCount, false]]), 2, 0);
     $zoneStatus = $text('SSOverlayZoneStatus', '', 13, [OverlayProperty('Bool', 'bIsVariable', 1)], false, $muted());
     $variable('SSOverlayZoneStatus', 'TextBlock');
     $addLayoutRow($zoneStatus, 0, 6);
@@ -1092,7 +1108,8 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $checkbox = $appendWidget('CheckBox', $checkboxName, $treeIndex, [FilterEnum('CheckedState', 'ECheckBoxState', $filter['default'] ? 'Checked' : 'Unchecked'), OverlayProperty('Bool', 'bIsVariable', 1), $isSwitch ? $toggleStyle() : $checkStyle(),
             ...($isSwitch ? [] : [FilterEnum('HorizontalAlignment', 'EHorizontalAlignment', 'HAlign_Fill')])]);
         $checkboxes[] = $checkboxName;
-        $label = $text($checkboxName . '_Text', $filter['label']);
+        // Type names stay on one line: wrapped text re-measures as rows hide and show.
+        $label = $text($checkboxName . '_Text', $filter['label'], 14, [], $filter['group'] !== 'type');
         $content = $label;
         if ($filter['group'] === 'type') {
             $type = $catalog[$filter['key']];
@@ -1105,7 +1122,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             $count = $text('SSOverlayCount_' . $filter['key'], '', 13, [FilterEnum('Justification', 'ETextJustify', 'Right'), OverlayProperty('Bool', 'bIsVariable', 1)], false);
             $variable('SSOverlayCount_' . $filter['key'], 'TextBlock');
             $slots = [];
-            foreach ([$icon, $label, $count] as $child) {
+            foreach ([$icon, $label] as $child) {
                 $slot = $appendWidget('HorizontalBoxSlot', $checkboxName . '_RowSlot_' . $child, $row, [OverlayProperty('Object', 'Parent', $row), OverlayProperty('Object', 'Content', $child),
                     FilterEnum('VerticalAlignment', 'EVerticalAlignment', 'VAlign_Center'), FilterStruct('Padding', 'Margin', [OverlayProperty('Float', 'Right', 8)]),
                     ...($child === $label ? [FilterStruct('Size', 'SlateChildSize', [OverlayProperty('Float', 'Value', 1), FilterEnum('SizeRule', 'ESlateSizeRule', 'Fill')])] : [])]);
@@ -1131,6 +1148,8 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             $contentSlot = $appendWidget('PanelSlot', $checkboxName . '_Content', $checkbox, [OverlayProperty('Object', 'Parent', $checkbox), OverlayProperty('Object', 'Content', $content)]);
             $asset->Exports[$checkbox - 1]->Data[] = FilterArray('Slots', [$contentSlot]);
             $asset->Exports[$content - 1]->Data[] = OverlayProperty('Object', 'Slot', $contentSlot);
+            // The count sits outside the checkbox, at the end of the row.
+            if ($filter['group'] === 'type') { $placed = $lineBox($checkboxName . '_Line', [[$checkbox, true], [$count, false]]); $asset->Exports[$placed - 1]->Data[] = OverlayProperty('Bool', 'bIsVariable', 1); $variable($checkboxName . '_Line', 'HorizontalBox'); }
         }
         if ($filter['group'] === 'radar') { $addRadarRow($placed); } elseif ($filter['group'] === 'source' || $filter['group'] === 'view') { $addLayoutRow($placed, 2, 2); } else { $addRow($placed); }
         $variable($checkboxName, 'CheckBox');
@@ -1168,18 +1187,18 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $bindClick('SSOverlayButton' . $action, $name);
     }
     // Rows follow the map's selected zone: only types with fixed or eligible Hub puzzles there are listed.
-    $zonePresence = [];
+    // Static puzzles list a type always; daily ones (fixed-spot or random-spot) only while daily puzzles are on.
+    $zonePresence = $dailyPresence = [];
     foreach ((array)($document->markers ?? []) as $marker) {
         $zone = $marker->zoneIndex ?? null;
-        $eligible = ($marker->group ?? '') === 'static' || (($marker->group ?? '') === 'hub' && ($marker->hubAvailabilityZone ?? 0) > 0);
-        if (is_int($zone) && $zone > 0 && $eligible && is_string($marker->ptype ?? null)) { $zonePresence[$marker->ptype][$zone] = true; }
+        if (!is_int($zone) || $zone <= 0 || !is_string($marker->ptype ?? null)) { continue; }
+        if (($marker->group ?? '') === 'static') { $zonePresence[$marker->ptype][$zone] = true; }
+        if (($marker->group ?? '') === 'hub' && ($marker->hubAvailabilityZone ?? 0) > 0) { $dailyPresence[$marker->ptype][$zone] = true; }
     }
-    // Random-spot sites list a type in zones without a located puzzle, but only while sites are shown.
-    $sitePresence = [];
     foreach ((array)($document->spawnSites ?? []) as $site) {
         $zone = $site->zoneIndex ?? null;
         if (!is_int($zone) || $zone <= 0) { continue; }
-        foreach ((array)($site->allowedTypes ?? []) as $type) { if (is_string($type) && !isset($zonePresence[$type][$zone])) { $sitePresence[$type][$zone] = true; } }
+        foreach ((array)($site->allowedTypes ?? []) as $type) { if (is_string($type)) { $dailyPresence[$type][$zone] = true; } }
     }
     $zoneFunction = count($asset->Exports) + 1;
     $zl = static fn(string $name): object => FilterVariable($zoneFunction, $name);
@@ -1229,8 +1248,8 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         array_push($zoneCode,
             FilterExpr('LetBool', ['VariableExpression' => $zl('Done'), 'AssignmentExpression' => FilterExpr('False')]),
             FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'DoneReady_' . $filter['key'], 'BooleanExpression' => FilterCall($native['BooleanAND'], [FilterVariable($classIndex, 'SSOverlayView_hideDone', true), $zl('CountsValid')])]),
-            FilterCall($native['Array_Get'], [$zl('Total'), FilterExpr('IntConst', ['Value' => $slot]), $zl('TotalCount')]),
-            FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'DoneReady_' . $filter['key'], 'BooleanExpression' => FilterCall($native['Greater_IntInt'], [$zl('TotalCount'), FilterExpr('IntConst', ['Value' => 0])])]),
+            // Nothing left to go solve right now is completed, daily or not: the row comes back
+            // by itself when a rotation brings more.
             FilterCall($native['Array_Get'], [$zl('Left'), FilterExpr('IntConst', ['Value' => $slot]), $zl('LeftCount')]),
             FilterExpr('LetBool', ['VariableExpression' => $zl('Done'), 'AssignmentExpression' => FilterCall($native['EqualEqual_IntInt'], [$zl('LeftCount'), FilterExpr('IntConst', ['Value' => 0])])]),
             ['label' => 'DoneReady_' . $filter['key']]);
@@ -1240,17 +1259,19 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             $present = FilterCall($native['BooleanOR'], [$present, FilterCall($native['EqualEqual_IntInt'], [$zoneState(), FilterExpr('IntConst', ['Value' => $zone])])]);
         }
         $sites = null;
-        foreach (array_keys($sitePresence[$filter['key']] ?? []) as $zone) {
+        foreach (array_keys($dailyPresence[$filter['key']] ?? []) as $zone) {
             $match = FilterCall($native['EqualEqual_IntInt'], [$zoneState(), FilterExpr('IntConst', ['Value' => $zone])]);
             $sites = $sites === null ? $match : FilterCall($native['BooleanOR'], [$sites, $match]);
         }
         if ($sites !== null) { $present = FilterCall($native['BooleanOR'], [$present, FilterCall($native['BooleanAND'], [FilterVariable($classIndex, 'SSOverlaySource_spawn', true), $sites])]); }
         $matches = FilterCall($native['BooleanOR'], [FilterCall($native['EqualEqual_IntInt'], [FilterCall($native['Len'], [$zl('SearchText')]), FilterExpr('IntConst', ['Value' => 0])]),
             FilterCall($native['Contains'], [FilterExpr('StringConst', ['Value' => $filter['label']]), $zl('SearchText'), FilterExpr('False'), FilterExpr('False')])]);
-        // A selected type stays listed so it can always be unticked; completed types can be hidden.
-        $present = FilterCall($native['BooleanOR'], [FilterVariable($classIndex, $filter['state'], true),
-            FilterCall($native['BooleanAND'], [$matches, FilterCall($native['BooleanAND'], [$present, FilterCall($native['Not_PreBool'], [$zl('Done')])])])]);
-        $row = 'SSOverlayCheck_type_' . $filter['key'];
+        // A type the switches leave nothing of here (Hide completed, Show daily puzzles) leaves the
+        // list even when ticked; it stays ticked. A ticked type stays through a search, so it can be unticked.
+        $present = FilterCall($native['BooleanAND'], [FilterCall($native['BooleanAND'], [$present, FilterCall($native['Not_PreBool'], [$zl('Done')])]),
+            FilterCall($native['BooleanOR'], [FilterVariable($classIndex, $filter['state'], true), $matches])]);
+        // Hide the whole line (checkbox and count), or its count and spacing stay behind.
+        $row = 'SSOverlayCheck_type_' . $filter['key'] . '_Line';
         array_push($zoneCode,
             FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Hide_' . $filter['key'], 'BooleanExpression' => $present]),
             $show($row, 0), FilterExpr('Jump', ['CodeOffset' => 0, '__target' => 'Next_' . $filter['key']]),
@@ -1306,11 +1327,8 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             FilterCall($native['Array_Get'], [$cl('Left'), FilterExpr('IntConst', ['Value' => $slot]), $cl('LeftCount')]),
             FilterCall($native['Array_Get'], [$cl('Total'), FilterExpr('IntConst', ['Value' => $slot]), $cl('TotalCount')]),
             $clet('LeftSum', FilterCall($native['Add_IntInt'], [$cl('LeftSum'), $cl('LeftCount')])),
-            FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Show_' . $k, 'BooleanExpression' => FilterCall($native['Greater_IntInt'], [$cl('TotalCount'), FilterExpr('IntConst', ['Value' => 0])])]),
-            $clet('Label', FilterExpr('StringConst', ['Value' => 'done'])),
-            FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Show_' . $k, 'BooleanExpression' => FilterCall($native['Greater_IntInt'], [$cl('LeftCount'), FilterExpr('IntConst', ['Value' => 0])])]),
-            $clet('Label', FilterCall($native['Concat_StrStr'], [FilterCall($native['Conv_IntToString'], [FilterCall($native['Subtract_IntInt'], [$cl('TotalCount'), $cl('LeftCount')])]),
-                FilterCall($native['Concat_StrStr'], [FilterExpr('StringConst', ['Value' => ' / ']), FilterCall($native['Conv_IntToString'], [$cl('TotalCount')])])])),
+            // What's left to go solve: a total would move with every daily rotation.
+            $clet('Label', FilterCall($native['Concat_StrStr'], [FilterCall($native['Conv_IntToString'], [$cl('LeftCount')]), FilterExpr('StringConst', ['Value' => ' left'])])),
             ['label' => 'Show_' . $k],
             $clet('LabelText', FilterCall($native['Conv_StringToText'], [$cl('Label')])),
             FilterContext(FilterVariable($classIndex, 'SSOverlayCount_' . $k, true), FilterCall($native['SetText'], [$cl('LabelText')], 'FinalFunction'), $voidPointer));
@@ -1319,20 +1337,26 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $str = static fn(string $value): object => FilterExpr('StringConst', ['Value' => $value]);
     $concat = static fn(object ...$parts): object => array_reduce(array_slice($parts, 1), static fn(object $carry, object $part): object => FilterCall($native['Concat_StrStr'], [$carry, $part]), $parts[0]);
     array_push($countsCode,
-        $clet('Header', $str('Zone not detected')), $clet('Status', $str('Pins and counts need a selected zone')),
+        $clet('Header', $str('Zone not detected')), $clet('Status', $str('Pins and counts need a selected zone')), $clet('ZoneCountText', $str('')),
         FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'HeaderReady', 'BooleanExpression' => FilterCall($native['Greater_IntInt'], [$cl('Zone'), FilterExpr('IntConst', ['Value' => 0])])]),
         $clet('ZoneName', FilterVariable($classIndex, 'SSOverlayZoneLabel', true)),
         $clet('Header', $cl('ZoneName')), $clet('Status', $str('Counting puzzles...')),
         FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'HeaderZone', 'BooleanExpression' => FilterCall($native['EqualEqual_IntInt'], [$cl('CountZone'), $cl('Zone')])]),
-        $clet('Status', $concat(FilterCall($native['Conv_IntToString'], [$cl('LeftSum')]), $str(' left in this zone'))),
+        $clet('ZoneCountText', $concat(FilterCall($native['Conv_IntToString'], [$cl('LeftSum')]), $str(' left'))), $clet('Status', $str('')),
         ['label' => 'HeaderZone'],
         ['label' => 'HeaderReady'],
+        $clet('LabelText', FilterCall($native['Conv_StringToText'], [$cl('ZoneCountText')])),
+        FilterContext(FilterVariable($classIndex, 'SSOverlayZoneCount', true), FilterCall($native['SetText'], [$cl('LabelText')], 'FinalFunction'), $voidPointer),
+        // The status line only holds a message; once counted it folds away.
+        FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'StatusShown', 'BooleanExpression' => FilterCall($native['EqualEqual_IntInt'], [FilterCall($native['Len'], [$cl('Status')]), FilterExpr('IntConst', ['Value' => 0])])]),
+        $show('SSOverlayZoneStatus', 1), FilterExpr('Jump', ['CodeOffset' => 0, '__target' => 'StatusDone']),
+        ['label' => 'StatusShown'], $show('SSOverlayZoneStatus', 0), ['label' => 'StatusDone'],
         $clet('LabelText', FilterCall($native['Conv_StringToText'], [$cl('Header')])),
         FilterContext(FilterVariable($classIndex, 'SSOverlayZoneHeader', true), FilterCall($native['SetText'], [$cl('LabelText')], 'FinalFunction'), $voidPointer),
         $clet('LabelText', FilterCall($native['Conv_StringToText'], [$cl('Status')])),
         FilterContext(FilterVariable($classIndex, 'SSOverlayZoneStatus', true), FilterCall($native['SetText'], [$cl('LabelText')], 'FinalFunction'), $voidPointer));
     $countLocals = [FilterField($intTemplate, 'Zone'), FilterField($intTemplate, 'Revision'), FilterField($intTemplate, 'CountZone'), FilterField($intTemplate, 'LeftCount'), FilterField($intTemplate, 'TotalCount'), FilterField($intTemplate, 'LeftSum')];
-    foreach (['Header' => ['StrProperty', 16], 'Status' => ['StrProperty', 16], 'ZoneName' => ['StrProperty', 16]] as $name => [$type, $size]) {
+    foreach (['Header' => ['StrProperty', 16], 'Status' => ['StrProperty', 16], 'ZoneName' => ['StrProperty', 16], 'ZoneCountText' => ['StrProperty', 16]] as $name => [$type, $size]) {
         $field = FilterField($intTemplate, $name);
         $field->SerializedType = $type;
         $field->ElementSize = $size;
@@ -1394,7 +1418,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'StoredOptions', 'BooleanExpression' => FilterCall($native['EqualEqual_StrStr'], [$il('Catalog'), FilterExpr('StringConst', ['Value' => RadarSettingsCatalogKey()])])]),
         $ilet('SelectedMask', $stored('SelectedMask')),
         ['label' => 'StoredOptions'],
-        $setState('SSOverlaySource_spawn', $stored('IncludeSites')),
+        $setState('SSOverlaySource_spawn', $stored('ShowDaily')),
         $setState('SSOverlayRadarEnabled', $stored('Enabled')),
         $setState('SSOverlayView_hideDone', $stored('HideDone')),
     ];
@@ -1518,7 +1542,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $asset->NameMap = array_values(array_unique(array_merge($asset->NameMap, ['SaveStatsOverlay', 'SaveStats.Source.static', 'SaveStats.Source.hub', 'Index', 'bIsChecked',
         'Marker', 'VisibleOnMap', 'OnCheckStateChanged', 'ECheckBoxState', 'ECheckBoxState::Checked', 'ECheckBoxState::Unchecked',
         'CheckedState', 'ScrollBox', 'ScrollBoxSlot', 'ConsumeMouseWheel', 'EConsumeMouseWheel', 'EConsumeMouseWheel::Always', 'PanelSlot', 'CheckBox', 'ZOrder', 'BrushColor', 'AutoWrapText', 'EVerticalAlignment::VAlign_Center',
-        'SSOverlayBatch', 'SSOverlayReset', 'Changed', 'SSOverlayZoneLabel', 'ZoneNameValue', 'ZoneNumber', 'DisplayIndex', 'CountsValid', 'Done', 'SSOverlayView_hideDone', 'EHorizontalAlignment', 'EHorizontalAlignment::HAlign_Fill', 'HorizontalAlignment', 'SSRadarCountStep', 'Status', 'SearchText', 'SearchValue', 'SSOverlaySearch', 'HintText', 'EditableTextBoxStyle', 'BackgroundImageNormal', 'BackgroundImageHovered', 'BackgroundImageFocused', 'BackgroundImageReadOnly', 'ForegroundColor', 'ButtonStyle', 'Normal', 'Hovered', 'Pressed', 'NormalPadding', 'PressedPadding', 'DrawAs', 'ESlateBrushDrawType', 'ESlateBrushDrawType::Box', 'TintColor', 'WidgetBarStyle', 'ScrollBarStyle', 'ScrollbarThickness', 'ScrollbarPadding', 'NormalThumbImage', 'HoveredThumbImage', 'DraggedThumbImage', 'VerticalBackgroundImage', 'VerticalTopSlotImage', 'VerticalBottomSlotImage', 'HorizontalBackgroundImage', 'HorizontalTopSlotImage', 'HorizontalBottomSlotImage', 'Vector2D', 'SSOverlayMapBlocked', 'Hovered', 'ExpandedVisible', 'WBP_SandboxExpanded', 'ZoneNameText', 'Header', 'ZoneName', 'ZoneTitle', 'LeftSum', 'Zoom', 'WidgetStyle', 'CheckBoxStyle', 'SlateBrush', 'UncheckedImage', 'UncheckedHoveredImage', 'UncheckedPressedImage', 'CheckedImage', 'CheckedHoveredImage', 'CheckedPressedImage', 'ImageSize', 'ResourceObject', 'SSOverlayCountRevision', 'SSRadarRequestCounts', 'SSRadarCountRevision', 'SSRadarCountLeft', 'SSRadarCountTotal', 'SSRadarCountZone', 'Zone', 'Revision', 'CountZone', 'LeftCount', 'TotalCount', 'Left', 'Total', 'Label', 'LabelText', 'StrProperty', 'TextProperty', 'ETextJustify::Right', 'SSOverlayZone', 'ZoneIndex', 'NewZone', 'ZoneSource', 'ZoneEntry', 'NameEnum', 'Map', 'SelectedMask', 'RadarSelectedMask', 'SSRadarSelectedMask', 'SSOverlayPreviousPins', 'End', 'Start', 'Group', 'Pin', 'SSOverlayRadarState', 'RadarWidgets', 'RadarCandidate', 'RadarIndex', 'ViewportResult',
+        'SSOverlayBatch', 'SSOverlayReset', 'Changed', 'SSOverlayZoneLabel', 'ZoneNameValue', 'ZoneNumber', 'DisplayIndex', 'CountsValid', 'Done', 'ZoneCountText', 'SSOverlayZoneCount', 'SSOverlayView_hideDone', 'EHorizontalAlignment', 'EHorizontalAlignment::HAlign_Fill', 'HorizontalAlignment', 'SSRadarCountStep', 'Status', 'SearchText', 'SearchValue', 'SSOverlaySearch', 'HintText', 'EditableTextBoxStyle', 'BackgroundImageNormal', 'BackgroundImageHovered', 'BackgroundImageFocused', 'BackgroundImageReadOnly', 'ForegroundColor', 'ButtonStyle', 'Normal', 'Hovered', 'Pressed', 'NormalPadding', 'PressedPadding', 'DrawAs', 'ESlateBrushDrawType', 'ESlateBrushDrawType::Box', 'TintColor', 'WidgetBarStyle', 'ScrollBarStyle', 'ScrollbarThickness', 'ScrollbarPadding', 'NormalThumbImage', 'HoveredThumbImage', 'DraggedThumbImage', 'VerticalBackgroundImage', 'VerticalTopSlotImage', 'VerticalBottomSlotImage', 'HorizontalBackgroundImage', 'HorizontalTopSlotImage', 'HorizontalBottomSlotImage', 'Vector2D', 'SSOverlayMapBlocked', 'Hovered', 'ExpandedVisible', 'WBP_SandboxExpanded', 'ZoneNameText', 'Header', 'ZoneName', 'ZoneTitle', 'LeftSum', 'Zoom', 'WidgetStyle', 'CheckBoxStyle', 'SlateBrush', 'UncheckedImage', 'UncheckedHoveredImage', 'UncheckedPressedImage', 'CheckedImage', 'CheckedHoveredImage', 'CheckedPressedImage', 'ImageSize', 'ResourceObject', 'SSOverlayCountRevision', 'SSRadarRequestCounts', 'SSRadarCountRevision', 'SSRadarCountLeft', 'SSRadarCountTotal', 'SSRadarCountZone', 'Zone', 'Revision', 'CountZone', 'LeftCount', 'TotalCount', 'Left', 'Total', 'Label', 'LabelText', 'StrProperty', 'TextProperty', 'ETextJustify::Right', 'SSOverlayZone', 'ZoneIndex', 'NewZone', 'ZoneSource', 'ZoneEntry', 'NameEnum', 'Map', 'SelectedMask', 'RadarSelectedMask', 'SSRadarSelectedMask', 'SSOverlayPreviousPins', 'End', 'Start', 'Group', 'Pin', 'SSOverlayRadarState', 'RadarWidgets', 'RadarCandidate', 'RadarIndex', 'ViewportResult',
         'CurrentPlayer', 'CurrentHud', 'ExpectedOwner', 'OwnerObject', 'OwnerWidget', 'OwnerPlayer', 'GameHUDBaseWidget', 'CheckValue', 'PreviousRadar', 'RadarIncludeSites', 'RadarEnabled', 'RadarZoomIndex', 'RadarSizeIndex',
         'SSOverlayRadarInitialized', 'SSOverlayRadarZoomIndex', 'SSOverlayRadarSizeIndex', 'SSOverlayRadarSyncElapsed', 'SSRadarIncludeSites', 'SSRadarEnabled', 'SSRadarZoomIndex', 'SSRadarSizeIndex', 'SSRadarRevision',
         'SSRadarSetSelection', 'SSRadarSetView', 'SSRadarChangeZoom', 'SSRadarCycleSize', 'SSRadarMapProgressDirty', 'SSRadarAcknowledgeMapProgress', 'MyGeometry', 'InDeltaTime', 'FloatProperty', 'OnClicked',
@@ -1543,7 +1567,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $asset->NameMap = array_values(array_unique($asset->NameMap));
     return [$asset, ['functionNames' => $functions, 'checkboxNames' => $checkboxes, 'buttonNames' => $buttons, 'widgetNames' => $newExports,
         'refreshFunction' => $refreshName, 'refreshFunctionIndex' => $refreshIndex, 'functionBytecodeSizes' => array_column(array_values(array_filter($asset->Exports, static fn(object $e): bool => in_array($e->ObjectName, $functions, true))), 'ScriptBytecodeSize', 'ObjectName'),
-        'sourceDefaults' => ['static' => true, 'hub' => true, 'spawn' => false], 'typeKeys' => array_keys($catalog),
+        'sourceDefaults' => ['static' => true, 'hub' => true, 'spawn' => true], 'typeKeys' => array_keys($catalog),
         'visibilityRule' => 'selected type matches AND (static OR hub OR random-spot sites enabled) AND a random-spot site holds a live unsolved puzzle of a selected type (radar SSRadarIsSiteLive) AND puzzle is not live-completed AND Pentad relic belongs to the active positive puzzle ID without positive collected proof AND verified dynamic Hub puzzle is available when native authority is ready; none selected hides every overlay marker', 'selectionMode' => 'any-or-none', 'selectionMask' => 'SSRadarSelectedMask', 'typeBits' => array_combine(array_column($typeFilters, 'key'), array_map(static fn(array $filter): int => OverlayTypeBit($filter['key']), $typeFilters)), 'nativeProperty' => 'MarkerEmitter.Marker.VisibleOnMap',
         'pins' => ['count' => count($pinData['x']), 'groups' => count($pinData['groupStart']) - 1, 'zonesPerType' => OVERLAY_PIN_ZONES, 'members' => count($pinData['members']),
             'visibilityFunction' => 'SSOverlayPinVisible', 'setFunction' => 'SSOverlaySetPin', 'hideFunction' => 'SSOverlayHidePins', 'dropFunction' => 'SSOverlayDropPins', 'hostTag' => OVERLAY_PIN_HOST],
@@ -1559,7 +1583,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             'selectedFunctions' => array_map(static fn(string $action): string => 'SSOverlayKeySelected' . $action, array_keys($keyActions)),
             'displayFunction' => 'SSOverlayShowKeys', 'resetButton' => 'SSOverlayKeysReset', 'rebind' => 'SSRadarRebind', 'rejected' => ['Escape (cancels)', 'mouse buttons', 'modifier keys']],
         'settingsFallback' => ['slot' => RADAR_SETTINGS_SLOT, 'class' => RADAR_SETTINGS_CLASS, 'rule' => 'OnInitialized pulls from the radar, else reads the saved slot'],
-        'radarKeyboardHint' => 'Rebindable on the Radar tab; defaults F8 show / hide radar; F3 / F4 zoom in / out; F10 cycle size','panelHost' => 'Legend_Panel', 'panelHostZOrder' => 90, 'zoneFunction' => 'SSOverlayRefreshZone', 'countsFunction' => 'SSOverlayRefreshCounts', 'countsSource' => 'SSRadarRequestCounts -> SSRadarCountLeft/SSRadarCountTotal indexed by catalog position', 'zonePresence' => array_map(static fn(array $zones): array => array_keys($zones), $zonePresence), 'sitePresence' => array_map(static fn(array $zones): array => array_keys($zones), $sitePresence), 'tabNames' => array_keys($tabs), 'typeOrder' => 'display name', 'runtimeVerified' => false]];
+        'radarKeyboardHint' => 'Rebindable on the Radar tab; defaults F8 show / hide radar; F3 / F4 zoom in / out; F10 cycle size','panelHost' => 'Legend_Panel', 'panelHostZOrder' => 90, 'zoneFunction' => 'SSOverlayRefreshZone', 'countsFunction' => 'SSOverlayRefreshCounts', 'countsSource' => 'SSRadarRequestCounts -> SSRadarCountLeft/SSRadarCountTotal indexed by catalog position', 'zonePresence' => array_map(static fn(array $zones): array => array_keys($zones), $zonePresence), 'dailyPresence' => array_map(static fn(array $zones): array => array_keys($zones), $dailyPresence), 'tabNames' => array_keys($tabs), 'typeOrder' => 'display name', 'runtimeVerified' => false]];
 }
 
 function FilterWidgetTemporary(string $target): string

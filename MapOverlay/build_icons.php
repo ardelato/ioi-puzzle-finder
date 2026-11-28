@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/types.php';
+require_once __DIR__ . '/inject_markers.php';
 
 /** Pack the established SaveStats artwork into the game's existing BGRA template. */
 function BuildOverlayIcon(string $type, ?string $sourcePath): GdImage
@@ -51,6 +52,32 @@ function BuildOverlayIcon(string $type, ?string $sourcePath): GdImage
     return $canvas;
 }
 
+/**
+ * A map pin: the type icon on a dark disc with a coloured rim, drawn at 4x and scaled down so
+ * the edges stay smooth. The disc keeps the pin readable on any ground; the rim says its kind.
+ */
+function DiscOverlayIcon(GdImage $icon, array $rim): GdImage
+{
+    $scale = 4;
+    $size = 256 * $scale;
+    $large = imagecreatetruecolor($size, $size);
+    imagealphablending($large, false);
+    imagesavealpha($large, true);
+    imagefill($large, 0, 0, imagecolorallocatealpha($large, 0, 0, 0, 127));
+    imagealphablending($large, true);
+    $centre = intdiv($size, 2);
+    imagefilledellipse($large, $centre, $centre, 250 * $scale, 250 * $scale, imagecolorallocatealpha($large, $rim[0], $rim[1], $rim[2], 0));
+    imagefilledellipse($large, $centre, $centre, 222 * $scale, 222 * $scale, imagecolorallocatealpha($large, 11, 42, 51, 0));
+    $inner = 176 * $scale;
+    imagecopyresampled($large, $icon, intdiv($size - $inner, 2), intdiv($size - $inner, 2), 20, 20, $inner, $inner, 216, 216);
+    $out = imagecreatetruecolor(256, 256);
+    imagealphablending($out, false);
+    imagesavealpha($out, true);
+    imagefill($out, 0, 0, imagecolorallocatealpha($out, 0, 0, 0, 127));
+    imagecopyresampled($out, $large, 0, 0, 0, 0, 256, 256, $size, $size);
+    return $out;
+}
+
 function BuildOverlayIconsMain(array $argv): int
 {
     $options = getopt('', ['savestats-dir:', 'output-dir:', 'template:'], $next);
@@ -76,9 +103,15 @@ function BuildOverlayIconsMain(array $argv): int
         $pngPath = $outputDir . DIRECTORY_SEPARATOR . $assetName . '.png';
         $gd = BuildOverlayIcon($type, $source);
         if (!imagepng($gd, $pngPath)) { throw new RuntimeException('Cannot write packed icon image.'); }
-        imagedestroy($gd);
         InjectIcon($template, $pngPath, $outputDir . DIRECTORY_SEPARATOR . $assetName);
-        $manifest[$type] = ['asset' => $assetName, 'source' => $info['iconFile'], 'pngSha256' => hash_file('sha256', $pngPath)];
+        $pins = [];
+        foreach (['daily' => [OverlayDailyIconAsset($assetName), [95, 227, 240]], 'static' => [OverlayStaticIconAsset($assetName), [227, 194, 122]]] as $kind => [$pinName, $rim]) {
+            $pinPath = $outputDir . DIRECTORY_SEPARATOR . $pinName . '.png';
+            if (!imagepng(DiscOverlayIcon($gd, $rim), $pinPath)) { throw new RuntimeException('Cannot write map pin image.'); }
+            InjectIcon($template, $pinPath, $outputDir . DIRECTORY_SEPARATOR . $pinName);
+            $pins[$kind] = ['asset' => $pinName, 'pngSha256' => hash_file('sha256', $pinPath)];
+        }
+        $manifest[$type] = ['asset' => $assetName, 'source' => $info['iconFile'], 'pngSha256' => hash_file('sha256', $pngPath), 'mapPins' => $pins];
     }
     file_put_contents($outputDir . DIRECTORY_SEPARATOR . 'icons.json', json_encode($manifest, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT) . "\n");
     echo 'Packed ' . count($manifest) . " puzzle-type textures.\n";

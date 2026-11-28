@@ -16,7 +16,7 @@ An addon for **Islands of Insight** (Windows) with the
 [Controls](#the-compass) ·
 [Report a bug](https://github.com/ardelato/ioi-puzzle-finder/issues/new?template=bug_report.md)
 
-![Exploring a forest under a pink sky, with the Puzzle Finder in the lower-left corner showing Hidden Cube and Hidden Ring pins and three custom map markers on its rim](docs/images/hero.jpg)
+![Walking past sandstone ruins under a pink sky, with the puzzle compass in the lower-left corner showing gold and teal puzzle pins and three custom map markers on its rim](docs/images/hero.jpg)
 
 <sub>Hidden Cubes and Rings nearby, and three of your own map markers on the rim with their distances.</sub>
 
@@ -45,9 +45,10 @@ more helpers are on the way.
   each with its own icon. **^** and **v** mark puzzles above or below you.
 - ✅ **Solved means gone.** Pins disappear as soon as the game counts a puzzle
   as solved. Rotating puzzles only show while the game has them out.
-- 🎲 **Random-spot puzzles too.** Some rotating puzzles, like Logic Grids, land
-  on a different spot each time. Switch on **Show random-spot puzzles** and
-  they're pinned where one actually is right now.
+- 🎲 **Daily puzzles too.** Many puzzles rotate on a daily timer, some at a
+  fixed spot, others, like Logic Grids, on a different spot each time. With
+  **Show daily puzzles** on they're pinned where one is out right now, in teal
+  so you can tell them from the gold puzzles that never move.
 - ⭐ **Hidden Pentad helper.** Start a Pentad and the compass shows just its
   remaining relics.
 - 🔷 **Crystal Labyrinth floors.** Inside a labyrinth, the compass draws the floor
@@ -60,15 +61,15 @@ more helpers are on the way.
 ### On the map
 
 <div align="center">
-  <img src="docs/images/map-puzzles.jpg" alt="The world map of Verdant Glen with Hidden Cube, Pentad and Ring pins, and the Puzzles tab listing the zone's types with solved counts" width="800">
+  <img src="docs/images/map-puzzles.jpg" alt="The world map of Serene Deluge with gold-rimmed puzzle pins across its islands, and the Puzzles tab listing the zone's types with how many are left of each" width="800">
 </div>
 
-### Random-spot puzzles
+### Daily puzzles
 
 <div align="center">
-  <img src="docs/images/map-random-spot.jpg" alt="The world map of Verdant Glen with Logic Grid ticked and Show random-spot puzzles on: gold Logic Grid pins at their fixed spots, and dark circles marked ? scattered across the island" width="800">
+  <img src="docs/images/map-daily.jpg" alt="The world map of Verdant Glen with Logic Grid ticked and Show daily puzzles on: Logic Grid pins in dark discs, gold-rimmed for the ones that never move and teal-rimmed for the ones out today" width="800">
   <br>
-  <sub>Logic Grid ticked with <b>Show random-spot puzzles</b> on. Gold pins are Logic Grids that always sit in the same place; each <b>?</b> is one the game has put on a random spot right now.</sub>
+  <sub>Logic Grid ticked with <b>Show daily puzzles</b> on. Gold rims are Logic Grids that never move; teal rims are the ones the game has out right now, at a fixed spot or a random one.</sub>
 </div>
 
 ### On the compass
@@ -77,7 +78,7 @@ more helpers are on the way.
 
 | Ticked puzzle types | Your map markers |
 | :---: | :---: |
-| <img src="docs/images/compass-types.jpg" alt="The compass with Hidden Cube and Ring icons and ^ / v height marks" width="220"> | <img src="docs/images/compass-markers.jpg" alt="The compass with three cyan arrows on its rim labelled 1.0 km, 960 m and 762 m, plus puzzle pins inside the ring" width="220"> |
+| <img src="docs/images/compass-types.jpg" alt="The compass showing six ticked puzzle types as gold- and teal-rimmed pins, with a ^ mark on one above you" width="220"> | <img src="docs/images/compass-markers.jpg" alt="The compass with three cyan arrows on its rim labelled 420 m, 1.2 km and 680 m, plus puzzle pins inside the ring" width="220"> |
 
 </div>
 
@@ -154,17 +155,22 @@ The map legend in the lower right has three tabs: **Legend** (the game's own),
 
 **Puzzles** follows the zone selected on the map:
 
-- The header shows the zone and how many puzzles are left there.
-- The list shows the puzzle types found in that zone, sorted by name, with
-  *solved / total* for each, or *done* when nothing is left. Counts fill in
+- The header shows the zone and, at the end of its line, how many puzzles are
+  left to solve there.
+- The list shows the puzzle types found in that zone, sorted by name, with how
+  many are *left* at the end of each row. With daily puzzles on, that counts
+  the ones out right now; the number changes as they rotate. Counts fill in
   over a few seconds after opening the map or changing zone.
 - Type in the search box to narrow the list; **Clear** unticks everything.
 - **Hide completed** removes finished types from the list. Ticked types stay so
-  you can untick them.
-- **Show random-spot puzzles** also pins rotating puzzles that the game puts on
-  a random spot each time, such as Logic Grids. A pin appears only where a
-  puzzle of a ticked type is out right now, starting a few seconds after you
-  switch it on. On the map these pins are a dashed circle marked **?**.
+  you can untick them. A type with nothing left right now counts as completed;
+  it comes back by itself when a daily rotation brings more.
+- **Show daily puzzles** (on to start with) pins the puzzles the game rotates on
+  a daily timer, and counts them. They show in teal, with their type's icon,
+  only while the game has them out and you haven't solved them. Some sit at a
+  fixed spot; others, such as Logic Grids, land on a random spot each time and
+  appear a few seconds after the compass finds them. Switch it off to see and
+  count only the puzzles that never move.
 
 **Compass** holds **Show puzzle compass**, the range (50 to 400 m) and size
 choices, and the compass keys.
@@ -173,7 +179,7 @@ choices, and the compass keys.
 
 | The Puzzles tab | The Compass tab |
 | :---: | :---: |
-| <img src="docs/images/puzzles-tab.jpg" alt="The Puzzles tab for Verdant Glen: 407 left in this zone, a search box, the puzzle types with solved counts and three of them ticked, and the switches below" width="300"> | <img src="docs/images/compass-tab.jpg" alt="The Compass tab: Show puzzle compass, range and size choices, and the Keys section with F8, F3, F4 and F10 and a Reset button" width="300"> |
+| <img src="docs/images/puzzles-tab.jpg" alt="The Puzzles tab for Verdant Glen: 465 left at the end of the zone line, a search box, the puzzle types with how many are left of each, Logic Grid ticked, and the Show daily puzzles and Hide completed switches below" width="300"> | <img src="docs/images/compass-tab.jpg" alt="The Compass tab: Show puzzle compass, range and size choices, and the Keys section with F8, F3, F4 and F10 and a Reset button" width="300"> |
 
 </div>
 
@@ -200,7 +206,7 @@ doesn't check the game's own bindings, so avoid keys you use to play.
 
 ### Saved settings
 
-Your ticked types, **Hide completed**, **Show random-spot puzzles**, the compass
+Your ticked types, **Hide completed**, **Show daily puzzles**, the compass
 switch, range, size and keys
 are saved as you change them and restored the next time you play. They live in
 `IOIPuzzleFinder.sav` in the game's `Saved\SaveGames` folder, apart from your
@@ -218,16 +224,16 @@ the game back exactly as it was.
 </details>
 
 <details>
-<summary>Why don't I see every rotating (Hub) puzzle?</summary>
+<summary>Why don't I see every daily (Hub) puzzle?</summary>
 
-Many puzzles rotate: the game brings them out for a while, then swaps them for
-others. Rotating puzzles that always appear in the same place get a pin, but
-only while the game has them out.
+Many puzzles rotate on a daily timer: the game brings some out, then swaps them
+for others. A daily puzzle gets a pin only while the game has it out, and only
+if you haven't solved it before. One you solved in an earlier rotation can come
+back out, but it stays solved and gives nothing, so it isn't pinned.
 
-Others, like Logic Grids, are placed on a random spot each time. Switch on
-**Show random-spot puzzles** in the Puzzles tab to pin those too. The addon
-looks up where the game put them as you play, so their pins take a few seconds
-to appear and empty spots stay hidden.
+Some daily puzzles, like Logic Grids, land on a random spot each time. The
+addon looks up where the game put them as you play, so their pins take a few
+seconds to appear. Restarting the game doesn't bring new daily puzzles; only their timer does.
 
 </details>
 

@@ -66,7 +66,7 @@ try {
     $generated = json_decode(file_get_contents($output), false, 512, JSON_THROW_ON_ERROR);
     $details = json_decode(file_get_contents($manifest), false, 512, JSON_THROW_ON_ERROR);
     $generatedText = file_get_contents($output);
-    CheckFilter(str_contains($generatedText, 'SSRadarIsSiteLive') && str_contains($generatedText, 'Show random-spot puzzles') && !str_contains($generatedText, 'Show possible sites'), 'Map site markers must ask the radar whether a random-spot puzzle stands on them.');
+    CheckFilter(str_contains($generatedText, 'SSRadarIsSiteLive') && str_contains($generatedText, 'Show daily puzzles') && !str_contains($generatedText, 'Show possible sites'), 'Map site markers must ask the radar whether a random-spot puzzle stands on them.');
     CheckFilter(count($details->functionNames) === 65 && count($details->checkboxNames) === 30, 'Filter manifest lost functions or controls.');
     CheckFilter($details->liveProgressFunction === 'SSOverlayRefreshProgress' && $details->liveProgressBudget === 64 && $details->liveProgressIntervalSeconds === 0.25, 'Live map progress must use bounded selected-type checks.');
     CheckFilter($details->initializationFunction === 'OnInitialized' && in_array('OnInitialized', $details->functionNames, true), 'Fresh widgets must reconcile marker visibility with their displayed defaults.');
@@ -240,8 +240,9 @@ try {
     CheckFilter(!str_contains(json_encode($exports['SSOverlayShowTabPuzzles']->ScriptBytecode, JSON_THROW_ON_ERROR), 'SetPosition'), 'Switching tabs must not resize the box.');
     CheckFilter(str_contains($zoneRows, '"Path":["DisplayIndex"]') && str_contains($zoneRows, '"Path":["SSOverlayZoneLabel"]'), 'The zone title must come from the selected zone entry.');
     CheckFilter(str_contains($zoneRows, '"Path":["SSOverlayView_hideDone"]') && isset($exports['SSOverlayCheck_view_hideDone']), 'Completed types must be hideable.');
-    $subtract = -1 - array_search('Subtract_IntInt', array_column($generated->Imports, 'ObjectName'), true);
-    CheckFilter(str_contains(json_encode($exports['SSOverlayRefreshCounts']->ScriptBytecode, JSON_THROW_ON_ERROR), '"StackNode":' . $subtract . ','), 'Counts must read solved / total like the game.');
+    $countsCode = json_encode($exports['SSOverlayRefreshCounts']->ScriptBytecode, JSON_THROW_ON_ERROR);
+    CheckFilter(str_contains($countsCode, '"Value":" left"') && !str_contains($countsCode, '"Value":" / "') && str_contains($countsCode, '"Path":["SSOverlayZoneCount"]'),
+        'Types and the zone must read "N left", the zone count at the end of its name line.');
     $panelRight = array_column(array_column($generated->Exports[$slotOf($exports['SSOverlayPanel']) - 1]->Data, 'Value', 'Name')['LayoutData'][0]->Value, 'Value', 'Name')['Right'];
     CheckFilter($panelRight > 0, 'Content must stay inside the legend panel so it keeps a gap from the screen edge.');
     foreach (['SSOverlayCheck_radar_enabled', 'SSOverlayCheck_source_spawn'] as $switch) {
@@ -271,7 +272,7 @@ try {
     CheckFilter($rowOwner('SSOverlayCheck_radar_enabled_Row') === 'SSOverlayRadarList' && $rowOwner('SSOverlayRadarRangeRow') === 'SSOverlayRadarList'
         && $rowOwner('SSOverlayRadarList') === 'SSOverlayRadarPanel' && $generated->Imports[-1 - $exports['SSOverlayRadarPanel']->ClassIndex]->ObjectName === 'ScrollBox'
         && $rowOwner('SSOverlayKeyRowToggle') === 'SSOverlayRadarList' && $rowOwner('SSOverlayPuzzlesSaved') === 'SSOverlayPuzzleLayout' && $rowOwner('SSOverlayRadarSaved') === 'SSOverlayRadarList'
-        && $rowOwner('SSOverlayCheck_source_spawn_Row') === 'SSOverlayPuzzleLayout' && $rowOwner('SSOverlayButtonNone') === 'SSOverlayTypesHeader' && $rowOwner('SSOverlayScroll') === 'SSOverlayPuzzleLayout' && $rowOwner('SSOverlayCheck_type_matchbox') === 'SSOverlayList', 'Radar settings belong to the Radar tab, puzzle controls to the Puzzles tab.');
+        && $rowOwner('SSOverlayCheck_source_spawn_Row') === 'SSOverlayPuzzleLayout' && $rowOwner('SSOverlayButtonNone') === 'SSOverlayTypesHeader' && $rowOwner('SSOverlayScroll') === 'SSOverlayPuzzleLayout' && $rowOwner('SSOverlayCheck_type_matchbox') === 'SSOverlayCheck_type_matchbox_Line' && $rowOwner('SSOverlayCheck_type_matchbox_Line') === 'SSOverlayList' && $rowOwner('SSOverlayCount_matchbox') === 'SSOverlayCheck_type_matchbox_Line', 'Radar settings belong to the Radar tab, puzzle controls to the Puzzles tab.');
     $checkWheel = static function (object $widget): void {
         $exports = array_column($widget->Exports, null, 'ObjectName');
         $properties = array_column($exports['SSOverlayScroll']->Data, null, 'Name');

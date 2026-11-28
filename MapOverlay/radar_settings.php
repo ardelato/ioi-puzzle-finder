@@ -35,7 +35,7 @@ function AddRadarSettingsFunctions(RadarWidgetBuilder $b, array $actions): void
     };
     // Saved field => radar variable (keys are handled per action).
     $savedInts = ['SelectedMask' => 'SSRadarSelectedMask', 'ZoomIndex' => 'SSRadarZoomIndex', 'SizeIndex' => 'SSRadarSizeIndex'];
-    $savedBools = ['IncludeSites' => 'SSRadarIncludeSites', 'HideDone' => 'SSRadarHideDone', 'Enabled' => 'SSRadarEnabled'];
+    $savedBools = ['ShowDaily' => 'SSRadarIncludeSites', 'HideDone' => 'SSRadarHideDone', 'Enabled' => 'SSRadarEnabled'];
     $mappingsInner = static function (string $function) use ($b): void {
         foreach ($b->asset->Exports[$b->functions[$function] - 1]->LoadedProperties as $property) {
             if ($property->Name === 'Mappings') { $property->Inner = $b->field('Struct', 'Mappings'); $property->Inner->Struct = $b->native['InputActionKeyMapping']; $property->Inner->ElementSize = 48; }

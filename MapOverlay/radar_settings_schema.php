@@ -27,7 +27,7 @@ function RadarShortcutActions(): array
 /** Saved fields and their defaults (the defaults are the radar's own). */
 function RadarSettingsFields(): array
 {
-    $fields = ['Catalog' => ['Str', ''], 'SelectedMask' => ['Int', 0], 'IncludeSites' => ['Bool', false], 'HideDone' => ['Bool', false],
+    $fields = ['Catalog' => ['Str', ''], 'SelectedMask' => ['Int', 0], 'ShowDaily' => ['Bool', true], 'HideDone' => ['Bool', false],
         'Enabled' => ['Bool', true], 'ZoomIndex' => ['Int', 1], 'SizeIndex' => ['Int', 1]];
     foreach (RadarShortcutActions() as $action => [, $key]) { $fields['Key' . $action] = ['Name', $key]; }
     return $fields;

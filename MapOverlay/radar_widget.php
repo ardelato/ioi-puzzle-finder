@@ -403,7 +403,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $visible = static fn(string $name, int $value): object => $b->method($state($name), 'Widget', 'SetVisibility', [FilterExpr('ByteConst', ['Value' => $value])]);
     $bool = static fn(bool $value): object => FilterExpr($value ? 'True' : 'False');
     $b->scalar('Int', 'SSRadarSelectedMask', 0);
-    foreach (['SSRadarIncludeSites' => false, 'SSRadarEnabled' => true, 'SSRadarDirty' => true, 'SSRadarScanActive' => false,
+    foreach (['SSRadarIncludeSites' => true, 'SSRadarEnabled' => true, 'SSRadarDirty' => true, 'SSRadarScanActive' => false,
         'SSRadarProgressAvailable' => false, 'SSRadarMapProgressDirty' => true, 'SSRadarMapOpen' => false] as $n => $v) { $b->scalar('Bool', $n, $v ? 1 : 0); }
     foreach (range(1, 5) as $relic) { $b->scalar('Bool', 'SSRadarPentadFound' . $relic, 0); }
     $b->scalar('Bool', 'SSRadarAvailabilityReady', 0);
@@ -471,7 +471,13 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $catalog = GetOverlayTypes();
     $b->native['Texture2D'] = OverlayImport($b->asset, 'Texture2D', $b->native['Engine'], '/Script/CoreUObject', 'Class');
     $b->arrayField('Object', 'SSRadarTypeTextures', array_map(static fn(string $key): int => $texture($catalog[$key]['iconAsset']), $index['typeKeys']));
-    $b->class->LoadedProperties[array_key_last($b->class->LoadedProperties)]->Inner->PropertyClass = $b->native['Texture2D'];
+    // Compass pins wear the map's pins: the type icon on a dark disc, gold rim for static
+    // puzzles (entry n), teal rim for daily ones (entry type count + n).
+    $b->arrayField('Object', 'SSRadarPinTextures', [...array_map(static fn(string $key): int => $texture(OverlayStaticIconAsset($catalog[$key]['iconAsset'])), $index['typeKeys']),
+        ...array_map(static fn(string $key): int => $texture(OverlayDailyIconAsset($catalog[$key]['iconAsset'])), $index['typeKeys'])]);
+    foreach ($b->class->LoadedProperties as $property) {
+        if (in_array($property->Name, ['SSRadarTypeTextures', 'SSRadarPinTextures'], true)) { $property->Inner->PropertyClass = $b->native['Texture2D']; }
+    }
     $brush = static fn(int $resource): object => FilterStruct('Brush', 'SlateBrush', [FilterVector('ImageSize', 216, 216), OverlayProperty('Object', 'ResourceObject', $resource)]);
     $b->child('Image', 'SSRadarRing', [$brush($texture('SSRadRing'))], 108, 108, 216, 216);
     $fontPkg = OverlayImport($b->asset, '/Game/ASophia/UI/Common/Font/lovato_demi_Font', 0, '/Script/CoreUObject', 'Package');
@@ -496,7 +502,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
             FilterStruct('ColorAndOpacity', 'SlateColor', [$linear('SpecifiedColor', 0.75, 0.94, 0.97, 1)]), FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed')], 108, 108, 52, 16);
     }
     foreach (['SSRadarSetSelection', 'SSRadarSetView', 'SSRadarApplyView', 'SSRadarChangeZoom', 'SSRadarCycleSize', 'SSRadarToggleEnabled', 'SSRadarIsSolved', 'SSRadarAcknowledgeMapProgress', 'SSRadarSetMapWidget',
-        'SSRadarRefreshAvailability', 'SSRadarIsPuzzleAvailable', 'SSRadarRefreshSites', 'SSRadarSitePuzzle', 'SSRadarIsSiteLive', 'SSRadarRefreshPentadFocus', 'SSRadarIsPentadRelicVisible', 'SSRadarMatchesPentadFocus', 'SSRadarHandleShortcut', ...array_values($inputCallbacks),
+        'SSRadarRefreshAvailability', 'SSRadarIsPuzzleAvailable', 'SSRadarRefreshSites', 'SSRadarSitePuzzle', 'SSRadarIsSiteLive', 'SSRadarSiteIcon', 'SSRadarRefreshPentadFocus', 'SSRadarIsPentadRelicVisible', 'SSRadarMatchesPentadFocus', 'SSRadarHandleShortcut', ...array_values($inputCallbacks),
         'SSRadarLoadSettings', 'SSRadarSaveSettings', 'SSRadarRequestSave', 'SSRadarRegisterKeys', 'SSRadarRebind', 'SSRadarResetKeys', 'SSRadarSetHideDone', 'SSRadarApplyIcon', 'SSRadarStartScan', 'SSRadarScan', 'SSRadarRender', 'SSRadarRenderMarkers', 'SSRadarInitMaze', 'SSRadarRefreshMaze', 'SSRadarRenderMaze', 'SSRadarUpdate', 'SSRadarTick', 'OnInitialized', 'Construct', 'Destruct'] as $fn) { $b->reserve($fn); }
     $specialCompletion = AddRadarSpecialCompletion($b, $index['specialCompletions'] ?? []);
     $makeVec = static fn(object $x, object $y): object => $math('MakeVector2D', $x, $y);
@@ -627,24 +633,26 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $availabilityLet = static fn(string $n, object $v): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $p($n), 'Expression' => $v]);
     $availabilityQuery = [$unless($math('Greater_IntInt', $p('PuzzleId'), $i(0)), 'Visible'),
         $unless($math('BooleanAND', $math('GreaterEqual_IntInt', $p('AvailabilityZone'), $i(2)), $math('LessEqual_IntInt', $p('AvailabilityZone'), $i(6))), 'Visible'),
-        $unless($state('SSRadarAvailabilityReady'), 'Visible'),
+        $unless($state('SSRadarAvailabilityReady'), 'Unknown'),
         $availabilityLet('Source', $database()), $availabilityLet('World', $worldAnchor()), $availabilityLet('Player', $availabilityPlayer()),
-        $unless($b->call('KismetSystemLibrary', 'IsValid', [$p('Source')]), 'Visible'),
-        $unless($b->call('KismetSystemLibrary', 'IsValid', [$p('World')]), 'Visible'),
-        $unless($b->call('KismetSystemLibrary', 'IsValid', [$p('Player')]), 'Visible'),
-        $unless($math('EqualEqual_ObjectObject', $p('Source'), $state('SSRadarAvailabilitySource')), 'Visible'),
-        $unless($math('EqualEqual_ObjectObject', $p('World'), $state('SSRadarAvailabilityWorld')), 'Visible'),
-        $unless($math('EqualEqual_ObjectObject', $p('Player'), $state('SSRadarAvailabilityPlayer')), 'Visible'),
-        $unless($availabilityProperty($p('Source'), 'PuzzleDatabase', 'bInitialized'), 'Visible'),
-        $unless($math('EqualEqual_IntInt', $availabilityProperty($p('Source'), 'PuzzleDatabase', 'groupLifespan'), $state('SSRadarAvailabilityLifespan')), 'Visible'),
+        $unless($b->call('KismetSystemLibrary', 'IsValid', [$p('Source')]), 'Unknown'),
+        $unless($b->call('KismetSystemLibrary', 'IsValid', [$p('World')]), 'Unknown'),
+        $unless($b->call('KismetSystemLibrary', 'IsValid', [$p('Player')]), 'Unknown'),
+        $unless($math('EqualEqual_ObjectObject', $p('Source'), $state('SSRadarAvailabilitySource')), 'Unknown'),
+        $unless($math('EqualEqual_ObjectObject', $p('World'), $state('SSRadarAvailabilityWorld')), 'Unknown'),
+        $unless($math('EqualEqual_ObjectObject', $p('Player'), $state('SSRadarAvailabilityPlayer')), 'Unknown'),
+        $unless($availabilityProperty($p('Source'), 'PuzzleDatabase', 'bInitialized'), 'Unknown'),
+        $unless($math('EqualEqual_IntInt', $availabilityProperty($p('Source'), 'PuzzleDatabase', 'groupLifespan'), $state('SSRadarAvailabilityLifespan')), 'Unknown'),
         $availabilityLet('PuzzleData', $b->call('SophiaGameplayStatics', 'GetPuzzleData', [FilterExpr('Self'), $p('PuzzleId')])),
-        $unless($b->call('KismetSystemLibrary', 'IsValid', [$p('PuzzleData')]), 'Visible')];
+        $unless($b->call('KismetSystemLibrary', 'IsValid', [$p('PuzzleData')]), 'Unknown')];
     foreach (range(2, 6) as $zone) {
         $availabilityQuery = [...$availabilityQuery, $unless($math('EqualEqual_IntInt', $p('AvailabilityZone'), $i($zone)), 'Zone' . ($zone + 1)),
-            $unless($state('SSRadarAvailabilityZoneReady' . $zone), 'Visible'),
+            $unless($state('SSRadarAvailabilityZoneReady' . $zone), 'Unknown'),
             FilterExpr('Return', ['ReturnExpression' => $array('Array_Contains', $state('SSRadarAvailableZone' . $zone), $p('PuzzleData'))]), ['label' => 'Zone' . ($zone + 1)]];
     }
-    $b->define('SSRadarIsPuzzleAvailable', ['PuzzleId' => 'Int', 'AvailabilityZone' => 'Int'], ['Source' => 'Object', 'World' => 'Object', 'Player' => 'Object', 'PuzzleData' => 'Object'], [...$availabilityQuery, ['label' => 'Visible'], FilterExpr('Return', ['ReturnExpression' => $bool(true)])], null, 'Bool');
+    $b->define('SSRadarIsPuzzleAvailable', ['PuzzleId' => 'Int', 'AvailabilityZone' => 'Int'], ['Source' => 'Object', 'World' => 'Object', 'Player' => 'Object', 'PuzzleData' => 'Object'], [...$availabilityQuery, ['label' => 'Visible'], FilterExpr('Return', ['ReturnExpression' => $bool(true)]),
+        // Until the game's list of what's out is in, a daily puzzle stays hidden rather than flashing up.
+        ['label' => 'Unknown'], FilterExpr('Return', ['ReturnExpression' => $bool(false)])], null, 'Bool');
     foreach ($b->asset->Exports[$fn - 1]->LoadedProperties as $property) {
         $type = ['Source' => 'PuzzleDatabase', 'World' => 'GameModeBase', 'Player' => 'SophiaCharacter', 'PuzzleData' => 'PuzzleData'][$property->Name] ?? null;
         if ($type !== null) { $property->PropertyClass = $b->native[$type]; }
@@ -738,6 +746,8 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $b->define('SSRadarSetSelection', ['SelectedMask' => 'Int', 'IncludeSites' => 'Bool', 'Enabled' => 'Bool'], [], [
         $unless($math('BooleanAND', $math('EqualEqual_IntInt', $state('SSRadarSelectedMask'), $p('SelectedMask')), $math('BooleanAND', $math('EqualEqual_BoolBool', $state('SSRadarIncludeSites'), $p('IncludeSites')), $math('EqualEqual_BoolBool', $state('SSRadarEnabled'), $p('Enabled')))), 'Changed'),
         FilterExpr('Return', ['ReturnExpression' => FilterExpr('Nothing')]), ['label' => 'Changed'], $set('SSRadarSelectedMask', $p('SelectedMask')), $setBool('SSRadarIncludeSites', $p('IncludeSites')), $setBool('SSRadarEnabled', $p('Enabled')),
+        // The counts depend on the daily switch: start a fresh pass at once.
+        $set('SSRadarCountPassZone', $i(0)), $set('SSRadarCountRestUntil', $f(0)),
         ...$clear, $revise(), ...array_map(static fn(int $pin): object => $set('SSRadarPinType' . $pin, $i(-1)), range(0, 23)), $localCall('SSRadarApplyIcon'),
         $localCall('SSRadarRequestSave'),
     ]);
@@ -863,6 +873,8 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $unless($math('LessEqual_FloatFloat', $l('Distance'), $math('Multiply_FloatFloat', $state('SSRadarRadiusCm'), $state('SSRadarRadiusCm'))), 'Loop'),
         $unless($localCall('SSRadarMatchesPentadFocus', [$l('Point'), $l('PuzzleId')]), 'Loop'),
         $array('Array_Get', $state('SSRadarHubAvailabilityZones'), $l('Point'), $l('AvailabilityZone')),
+        // Daily (Hub) puzzles show only while daily puzzles are on.
+        $unless($math('BooleanOR', $state('SSRadarIncludeSites'), $math('LessEqual_IntInt', $l('AvailabilityZone'), $i(0))), 'Loop'),
         $unless($localCall('SSRadarIsPuzzleAvailable', [$l('PuzzleId'), $l('AvailabilityZone')]), 'Loop'),
         $unless($math('Not_PreBool', $localCall('SSRadarIsSolved', [$l('PuzzleId')])), 'Loop'),
         $array('Array_Get', $state('SSRadarRanks'), $l('Point'), $l('Rank')), $let('Insert', $i(0)),
@@ -916,13 +928,12 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
             $let('ScreenY', $math('Multiply_FloatFloat', $math('Add_FloatFloat', $math('Multiply_FloatFloat', $l('DX'), $l('Cos')), $math('Multiply_FloatFloat', $l('DY'), $l('Sin'))), $math('Divide_FloatFloat', $f(-96), $state('SSRadarViewRadiusCm')))),
             $b->method($state('SSRadarPin' . $pin), 'Widget', 'SetRenderTranslation', [$makeVec($l('ScreenX'), $l('ScreenY'))]),
             $b->method($state('SSRadarHeight' . $pin), 'Widget', 'SetRenderTranslation', [$makeVec($l('ScreenX'), $l('ScreenY'))]),
-            $unless($math('EqualEqual_IntInt', $l('Spawn'), $i(0)), 'Site' . $pin),
-            $b->method($state('SSRadarPin' . $pin), 'Image', 'SetColorAndOpacity', [$math('MakeColor', $f(1), $f(1), $f(1), $f(1))]), $jump('ColorDone' . $pin),
-            ['label' => 'Site' . $pin], $b->method($state('SSRadarPin' . $pin), 'Image', 'SetColorAndOpacity', [$math('MakeColor', $f(0.35), $f(0.85), $f(1), $f(0.7))]), ['label' => 'ColorDone' . $pin],
-            // Swap the pin's brush only when its point type differs from the cached one.
+            // Swap the pin's brush only when its texture (type, static or daily) differs from the cached one.
             $array('Array_Get', $state('SSRadarPointTypes'), $l('Point'), $l('PointType')),
+            $unless($math('BooleanOR', $math('NotEqual_IntInt', $l('Spawn'), $i(0)), $math('Greater_IntInt', $l('AvailabilityZone'), $i(0))), 'Kind' . $pin),
+            $let('PointType', $math('Add_IntInt', $l('PointType'), $i(count($index['typeKeys'])))), ['label' => 'Kind' . $pin],
             $unless($math('NotEqual_IntInt', $l('PointType'), $state('SSRadarPinType' . $pin)), 'IconDone' . $pin),
-            $array('Array_Get', $state('SSRadarTypeTextures'), $l('PointType'), $l('Texture')),
+            $array('Array_Get', $state('SSRadarPinTextures'), $l('PointType'), $l('Texture')),
             $b->method($state('SSRadarPin' . $pin), 'Image', 'SetBrushFromTexture', [$l('Texture'), $bool(false)]),
             $set('SSRadarPinType' . $pin, $l('PointType')), ['label' => 'IconDone' . $pin],
             $visible('SSRadarPin' . $pin, 3), $visible('SSRadarHeight' . $pin, 3),
@@ -1051,6 +1062,11 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $key = $index['typeKeys'][$pointTypes[$point]];
         $countRows[$zone . ':' . $key . ':' . $pid] = [$zone, OverlayCatalogSlot($key), $pid, $index['hubAvailabilityZones'][$point] > 0 ? 1 : 0];
     }
+    // Random-spot daily puzzles have no pin of their own; they count while the game has them out.
+    foreach ($index['randomSpotCount'] ?? [] as [$zone, $key, $pid]) {
+        if ($zone <= 0 || $zone >= 16) { continue; }
+        $countRows[$zone . ':' . $key . ':' . $pid] = [$zone, OverlayCatalogSlot($key), $pid, 2];
+    }
     usort($countRows, static fn(array $a, array $b): int => [$a[0], $a[1], $a[2]] <=> [$b[0], $b[1], $b[2]]);
     $zoneStart = array_fill(0, 17, 0);
     foreach ($countRows as [$zone]) { $zoneStart[$zone + 1]++; }
@@ -1100,7 +1116,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $setBool('SSRadarCountHubReady', $bool(true)),
         $clet('ZoneByte', $math('Conv_IntToByte', $state('SSRadarCountPassZone')))];
     foreach ($hubTypeKeys as $key) {
-        // Every Hub-capable type, selected or not: counts cover the whole zone.
+        // Every fixed-spot daily type, selected or not: counts cover the whole zone.
         array_push($start,
             $clet('Part', $b->method($c('Source'), 'PuzzleDatabase', 'GetAllActiveSandboxPuzzleDataOfTypeInZone', [FilterExpr('StringConst', ['Value' => $key]), $c('ZoneByte'), $bool(true)], FilterPointer($fn, 'Part'))),
             $unless($math('Not_PreBool', $array('Array_Contains', $c('Part'), FilterExpr('ObjectConst', ['Value' => 0]))), 'HubUnknown'),
@@ -1121,7 +1137,13 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $array('Array_Get', $state('SSRadarCountHub'), $state('SSRadarCountCursor'), $c('Hub')),
         $set('SSRadarCountCursor', $math('Add_IntInt', $state('SSRadarCountCursor'), $i(1))), $clet('Visited', $math('Add_IntInt', $c('Visited'), $i(1))),
         $unless($math('Greater_IntInt', $c('Hub'), $i(0)), 'Count'),
-        // Hub puzzles count only while the game has them active.
+        // Daily (Hub) puzzles count only while daily puzzles are on and the game has them active.
+        $unless($state('SSRadarIncludeSites'), 'Loop'),
+        // A random-spot one counts once the compass has matched it to a spot, as its pin shows then:
+        // the game's active list can hold one no spot is known for, which no pin could show.
+        $unless($math('EqualEqual_IntInt', $c('Hub'), $i(2)), 'FixedSpot'),
+        $unless($array('Array_Contains', $state('SSRadarSiteOccupant'), $c('Id')), 'Loop'), $jump('Count'),
+        ['label' => 'FixedSpot'],
         $unless($state('SSRadarCountHubReady'), 'Loop'),
         $clet('Data', $b->call('SophiaGameplayStatics', 'GetPuzzleData', [FilterExpr('Self'), $c('Id')])),
         $unless($array('Array_Contains', $state('SSRadarCountActive'), $c('Data')), 'Loop'),

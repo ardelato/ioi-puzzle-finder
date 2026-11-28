@@ -11,6 +11,9 @@
   --hud-disc: var(--surface-2); --hud-ring: var(--line); --hud-tick: #b89a5a;
   --hud-wall: var(--ink); --hud-glass: #5b9bd5; --hud-trap: #c97b66; --hud-relic: #a8823a;
   --map-land: #dfe5d3; --map-pyramid: #efe6d2; --map-lake: #9fc3dd;
+  /* Map and compass pins: a dark disc, gold rim for puzzles that never move, teal for daily ones. */
+  --pin-disc: #1d3640; --daily: #1d97a6;
+  --pin-cube: #3fa2f0; --pin-ring: #e27fa8; --pin-grid: #3fc6d2;
 }
 :root.dark {
   color-scheme: dark;
@@ -22,6 +25,7 @@
   --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 24px rgba(0, 0, 0, .25);
   --hud-disc: #2e3b47; --hud-relic: #d6b66a; --hud-glass: #8cc3f0; --hud-trap: #d98a73;
   --map-land: #2c3a33; --map-pyramid: #3d3a30; --map-lake: #35536b;
+  --pin-disc: #0b2a33; --daily: #5fe3f0;
 }
 
 * { box-sizing: border-box; }
@@ -99,18 +103,18 @@ h2 { font-size: 26px; line-height: 1.25; font-weight: 600; letter-spacing: -.01e
 .filter { padding: 14px; width: min(290px, 100%); flex: none; display: grid; gap: 2px; }
 .tabs { display: flex; gap: 18px; padding: 2px 8px 10px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
 .tabs .on { color: var(--ink); box-shadow: inset 0 -1.5px 0 var(--ink); padding-bottom: 3px; }
-.zone { padding: 2px 8px 6px; }
-.zone b { font-weight: 600; font-size: 15px; display: block; }
+.zone { padding: 2px 8px 6px; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.zone b { font-weight: 600; font-size: 15px; }
 .zone span { font-size: 12.5px; color: var(--ink-2); }
 .search { margin: 4px 8px 8px; padding: 7px 10px; border-radius: 8px; background: var(--surface-2); font-size: 13px; color: var(--ink-3); }
 .list-head { display: flex; align-items: center; gap: 8px; padding: 2px 8px 4px; font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
 .list-head i { flex: 1; height: 1px; background: var(--line); }
 .list-head span:last-child { text-transform: none; letter-spacing: 0; font-size: 12.5px; }
-.type { display: grid; grid-template-columns: 16px 18px 1fr; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; cursor: pointer; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; }
+.type { display: grid; grid-template-columns: 16px 18px 1fr auto; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; cursor: pointer; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; }
 .type:hover { background: var(--tone-2); }
 .type .dia { width: 10px; height: 10px; transform: rotate(45deg); border: 1.5px solid var(--ink-3); margin-left: 3px; }
 .type[aria-pressed="true"] .dia { background: var(--ink); border-color: var(--ink); box-shadow: inset 0 0 0 2px var(--surface); }
-.type .count { font-size: 12.5px; color: var(--ink-2); margin-left: 6px; }
+.type .count { font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .switch { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 8px 4px; font: 13.5px "IBM Plex Sans", sans-serif; color: var(--ink-2); background: none; border: 0; width: 100%; text-align: left; }
 button.switch { cursor: pointer; border-top: 1px solid var(--line); margin-top: 6px; }
 .switch .t { width: 32px; height: 18px; border-radius: 999px; background: var(--tone); position: relative; transition: background .12s; flex: none; }

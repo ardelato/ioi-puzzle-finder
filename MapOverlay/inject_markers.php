@@ -14,6 +14,21 @@ function OverlayPinIconNumber(string $iconAsset): int
     return (int)$m[1];
 }
 
+/**
+ * Map pins wear their type icon on a dark disc: a teal rim for daily puzzles (SSIcon107 for
+ * SSIcon007), a gold rim for the rest (SSIcon207). The plain icons stay for the panel and compass.
+ */
+const OVERLAY_DAILY_ICON_OFFSET = 100;
+const OVERLAY_STATIC_ICON_OFFSET = 200;
+function OverlayDailyIconAsset(string $iconAsset): string
+{
+    return sprintf('SSIcon%03d', OverlayPinIconNumber($iconAsset) + OVERLAY_DAILY_ICON_OFFSET);
+}
+function OverlayStaticIconAsset(string $iconAsset): string
+{
+    return sprintf('SSIcon%03d', OverlayPinIconNumber($iconAsset) + OVERLAY_STATIC_ICON_OFFSET);
+}
+
 function OverlayProperty(string $type, string $name, mixed $value): object
 {
     return (object)['$type' => "UAssetAPI.PropertyTypes.Objects.{$type}PropertyData, UAssetAPI", 'Name' => $name, 'Value' => $value];
@@ -139,7 +154,8 @@ function ExpandOverlayMarkers(object $document, ?int $limit = null): array
             foreach ($locations as $point) {
                 $pointLabel = $point->label !== '' ? $point->label : ($site ? 'Container' : 'Location');
                 // Plain ASCII hyphens: the asset serializer rewrites '|' and mangles non-ASCII text.
-                $label = $record->label . ' - ' . ($site ? 'Shown only while a random-spot puzzle is here' : ucfirst($record->group)) . ' - ' . $pointLabel;
+                // A site's label becomes its puzzle's type once the compass finds one there.
+                $label = $site ? 'Daily puzzle' : $record->label . ' - ' . ($record->group === 'hub' ? 'Daily' : ucfirst($record->group)) . ' - ' . $pointLabel;
                 $renderPoint = (object)[
                     'actorName' => $prefix . '_' . $point->index,
                     'ptype' => $record->ptype, 'group' => $record->group, 'iconKey' => $record->iconKey,
@@ -194,7 +210,7 @@ function OverlayRandomSpotHubTable(object $document): array
             throw new RuntimeException('Unlocated puzzles require a matching positive int32 pid.');
         }
         if (!isset($types[$record->ptype]) || $record->ptype === 'spawnSite') { continue; }
-        $rows[$pid] = ['pid' => $pid, 'ptype' => $record->ptype];
+        $rows[$pid] = ['pid' => $pid, 'ptype' => $record->ptype, 'zone' => is_int($record->zoneIndex ?? null) ? $record->zoneIndex : 0];
     }
     ksort($rows, SORT_NUMERIC);
     return array_values($rows);

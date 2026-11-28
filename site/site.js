@@ -33,18 +33,22 @@ const ICONS = {
 };
 const ic = name => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
-/* Puzzle types and counts as the game's Puzzles tab shows them for Verdant Glen. */
+/* Puzzle types and how many are left, as the game's Puzzles tab shows them for Verdant Glen:
+   left counts every puzzle still to solve, daily the part of it that's out today. */
 const TYPES = [
-  { id: "cube", name: "Hidden Cube", solved: 42, total: 61, color: "var(--cube)", shape: "square" },
-  { id: "ring", name: "Hidden Ring", solved: 28, total: 117, color: "var(--ring)", shape: "ring" },
-  { id: "grid", name: "Logic Grid", solved: 124, total: 214, color: "var(--grid)", shape: "diamond" },
+  { id: "cube", name: "Hidden Cube", left: 19, daily: 7, color: "var(--cube)", shape: "square" },
+  { id: "ring", name: "Hidden Ring", left: 62, daily: 21, color: "var(--ring)", shape: "ring" },
+  { id: "grid", name: "Logic Grid", left: 137, daily: 47, color: "var(--grid)", shape: "diamond" },
 ];
+const ZONE_LEFT = 465, ZONE_DAILY = 160;
 
 function mark(shape, x, y, color, s = 7) {
   if (shape === "square") return `<rect x="${x - s}" y="${y - s}" width="${s * 2}" height="${s * 2}" rx="3" fill="${color}"/>`;
   if (shape === "ring") return `<circle cx="${x}" cy="${y}" r="${s - 1}" fill="none" stroke="${color}" stroke-width="3.2"/>`;
   return `<rect x="${x - s * .8}" y="${y - s * .8}" width="${s * 1.6}" height="${s * 1.6}" rx="2" fill="${color}" transform="rotate(45 ${x} ${y})"/>`;
 }
+/* A map or compass pin: the type's mark on a dark disc, gold-rimmed if it never moves, teal-rimmed if it's out today. */
+const pinMark = (t, x, y, daily, s = 11) => `<circle cx="${x}" cy="${y}" r="${s + 5}" fill="var(--pin-disc)" stroke="${daily ? "var(--daily)" : "var(--hud-tick)"}" stroke-width="${s > 8 ? 3 : 2.2}"/>${mark(t.shape, x, y, `var(--pin-${t.id})`, s * .72)}`;
 const swatch = t => `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">${mark(t.shape, 8, 8, t.color, 5.5)}</svg>`;
 
 /* The compass's own shapes: a disc with edge ticks, a you-arrow, height chevrons. */
@@ -77,23 +81,24 @@ function MapFilters() {
   const el = document.createElement("div");
   el.className = "mapwrap";
   const on = new Set(["cube", "ring"]);
-  let random = false;
+  let daily = true;
+  // The last two Cube and Ring spots are daily puzzles at a fixed spot; Logic Grid's daily ones land on random spots.
+  const spots = t => [...VG[t.id].map((p, i) => [p, t.id !== "grid" && i >= VG[t.id].length - 2]), ...(t.id === "grid" ? VG.randomSpots.map(p => [p, true]) : [])];
   const draw = () => redraw(el, render);
   function render() {
     el.innerHTML = `<svg class="mapsvg" viewBox="0 0 ${VG.w} ${VG.h}" role="img" aria-label="Verdant Glen, with a pin for each unsolved puzzle of the ticked types">
         <path d="${VG.path}" fill="var(--map-land)" stroke="var(--hud-tick)" stroke-width="4" stroke-linejoin="round"/>
         <polygon points="${VG.pyramid.map(p => p.join(",")).join(" ")}" fill="var(--map-pyramid)" stroke="var(--line)" stroke-width="2"/>
         ${VG.lakes.map(([x, y]) => `<ellipse cx="${x}" cy="${y}" rx="18" ry="11" fill="var(--map-lake)"/>`).join("")}
-        ${TYPES.map(t => VG[t.id].map(([x, y]) => `<g class="pin ${on.has(t.id) ? "" : "off"}">${mark(t.shape, x, y, t.color, 11)}</g>`).join("")).join("")}
-        ${VG.randomSpots.map(([x, y]) => `<g class="pin ${random && on.has("grid") ? "" : "off"}"><circle cx="${x}" cy="${y}" r="16" fill="var(--hud-disc)" stroke="var(--hud-tick)" stroke-width="2.2" stroke-dasharray="5 4"/><text x="${x}" y="${y + 6}" text-anchor="middle" font-size="17" font-weight="600" fill="var(--ink)" font-family="IBM Plex Sans">?</text></g>`).join("")}
+        ${TYPES.map(t => spots(t).map(([[x, y], isDaily]) => `<g class="pin ${on.has(t.id) && (daily || !isDaily) ? "" : "off"}">${pinMark(t, x, y, isDaily)}</g>`).join("")).join("")}
       </svg>
       <div class="card filter" role="group" aria-label="Puzzle types in Verdant Glen">
         <div class="tabs" aria-hidden="true"><span>Legend</span><span class="on">Puzzles</span><span>Compass</span></div>
-        <div class="zone"><b>1. Verdant Glen</b><span>407 left in this zone</span></div>
+        <div class="zone"><b>1. Verdant Glen</b><span>${ZONE_LEFT - (daily ? 0 : ZONE_DAILY)} left</span></div>
         <div class="search" aria-hidden="true">Search puzzle types</div>
         <div class="list-head" aria-hidden="true"><span>Puzzle types</span><i></i><span>Clear</span></div>
-        ${TYPES.map(t => `<button class="type" type="button" data-type="${t.id}" data-focus="type-${t.id}" aria-pressed="${on.has(t.id)}"><span class="dia"></span>${swatch(t)}<span>${t.name} <span class="count">${t.solved} / ${t.total}</span></span></button>`).join("")}
-        <button class="switch" type="button" data-focus="random" aria-pressed="${random}"><span>Show random-spot puzzles</span><span class="t"></span></button>
+        ${TYPES.map(t => `<button class="type" type="button" data-type="${t.id}" data-focus="type-${t.id}" aria-pressed="${on.has(t.id)}"><span class="dia"></span>${swatch(t)}<span>${t.name}</span><span class="count">${t.left - (daily ? 0 : t.daily)} left</span></button>`).join("")}
+        <button class="switch" type="button" data-focus="daily" aria-pressed="${daily}"><span>Show daily puzzles</span><span class="t"></span></button>
         <div class="switch" aria-hidden="true"><span>Hide completed</span><span class="t"></span></div>
       </div>`;
     el.querySelectorAll("[data-type]").forEach(b => b.onclick = () => {
@@ -102,8 +107,7 @@ function MapFilters() {
       draw();
     });
     el.querySelector("button.switch").onclick = () => {
-      random = !random;
-      if (random) on.add("grid");
+      daily = !daily;
       draw();
     };
   }
@@ -116,20 +120,20 @@ function Compass() {
   const el = document.createElement("div");
   el.className = "card compass";
   const RANGE = 100;
-  // [type, metres away, bearing in degrees, height: 1 above you, -1 below, 0 level]
-  const pins = [["cube", 38, 300, -1], ["cube", 70, 20, 1], ["ring", 55, 120, 0], ["ring", 82, 200, -1], ["ring", 26, 60, 0]];
+  // [type, metres away, bearing in degrees, height: 1 above you, -1 below, 0 level, out today]
+  const pins = [["cube", 38, 300, -1, false], ["cube", 60, 10, 1, true], ["ring", 55, 120, 0, false], ["ring", 82, 200, -1, true], ["ring", 26, 60, 0, false]];
   const markers = [["1.0 km", 300], ["960 m", 345], ["762 m", 40]];
   const solved = new Set();
   const R = 120, C = 140;
   const polar = (r, deg) => { const a = (deg - 90) * Math.PI / 180; return [C + r * Math.cos(a), C + r * Math.sin(a)]; };
   const draw = () => redraw(el, render);
   function render() {
-    const pinMarks = pins.map(([id, m, deg, h], i) => {
+    const pinMarks = pins.map(([id, m, deg, h, isDaily], i) => {
       if (solved.has(i)) return "";
       const t = TYPES.find(x => x.id === id);
       const [x, y] = polar(m / RANGE * (R - 10), deg);
       const where = h > 0 ? ", above you" : h < 0 ? ", below you" : "";
-      return `<g class="pin" data-pin="${i}" data-focus="pin-${i}" tabindex="0" role="button" aria-label="${t.name}, ${m} m${where}. Mark as solved"><circle cx="${x}" cy="${y}" r="14" fill="transparent"/>${mark(t.shape, x, y, t.color, 6.5)}${h ? hudChevron(x + 15, y - 3, h > 0, 4.5) : ""}</g>`;
+      return `<g class="pin" data-pin="${i}" data-focus="pin-${i}" tabindex="0" role="button" aria-label="${t.name}, ${m} m${where}. Mark as solved"><circle cx="${x}" cy="${y}" r="14" fill="transparent"/>${pinMark(t, x, y, isDaily, 7)}${h ? hudChevron(x + 17, y - 5, h > 0, 4.5) : ""}</g>`;
     }).join("");
     const rim = markers.map(([label, deg]) => {
       const [x, y] = polar(R + 2, deg), [lx, ly] = polar(R - 22, deg);
@@ -239,7 +243,7 @@ function Flip(diagrams, shots) {
 }
 
 const FLIPS = {
-  map: () => Flip([MapFilters()], [["assets/map-puzzles.jpg", "The in-game map of Verdant Glen with Hidden Cube, Pentad and Ring pins, and the Puzzles tab listing the zone's types with solved counts", "full"]]),
+  map: () => Flip([MapFilters()], [["assets/map-puzzles.jpg", "The in-game map of Verdant Glen with Logic Grid pins in dark discs, gold-rimmed for fixed puzzles and teal-rimmed for the ones out today, and the Puzzles tab listing how many are left of each type", "full"]]),
   compass: () => Flip([Compass()], [["assets/compass.jpg", "The in-game compass with puzzle pins and three map markers on its rim", 304]]),
   hard: () => Flip([Labyrinth(), Pentad()], [
     ["assets/compass-labyrinth.jpg", "The in-game compass drawing a Crystal Labyrinth floor with two trap doors", 284],
