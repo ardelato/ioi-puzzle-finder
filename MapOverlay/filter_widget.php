@@ -1267,9 +1267,9 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $matches = FilterCall($native['BooleanOR'], [FilterCall($native['EqualEqual_IntInt'], [FilterCall($native['Len'], [$zl('SearchText')]), FilterExpr('IntConst', ['Value' => 0])]),
             FilterCall($native['Contains'], [FilterExpr('StringConst', ['Value' => $filter['label']]), $zl('SearchText'), FilterExpr('False'), FilterExpr('False')])]);
         // A type the switches leave nothing of here (Hide completed, Show daily puzzles) leaves the
-        // list even when ticked; it stays ticked. A ticked type stays through a search, so it can be unticked.
-        $present = FilterCall($native['BooleanAND'], [FilterCall($native['BooleanAND'], [$present, FilterCall($native['Not_PreBool'], [$zl('Done')])]),
-            FilterCall($native['BooleanOR'], [FilterVariable($classIndex, $filter['state'], true), $matches])]);
+        // list even when ticked; it stays ticked. The search hides ticked types too (players read a
+        // ticked row that ignores the search as the search not working); they stay ticked and pinned.
+        $present = FilterCall($native['BooleanAND'], [FilterCall($native['BooleanAND'], [$present, FilterCall($native['Not_PreBool'], [$zl('Done')])]), $matches]);
         // Hide the whole line (checkbox and count), or its count and spacing stay behind.
         $row = 'SSOverlayCheck_type_' . $filter['key'] . '_Line';
         array_push($zoneCode,

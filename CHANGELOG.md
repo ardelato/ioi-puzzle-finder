@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The Puzzles tab's search box now hides ticked types that don't match too,
+  instead of keeping every ticked type listed whatever you type. A type the
+  search hides stays ticked, and its pins stay on the map and compass; clear
+  the search to see it again.
 - The compass shows its pins straight away when it comes back (after you
   show it again, a solve or a menu) or when you change what it shows,
   instead of going blank for about a second; it drops only the pins that
