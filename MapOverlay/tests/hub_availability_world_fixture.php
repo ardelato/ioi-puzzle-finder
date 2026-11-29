@@ -214,13 +214,14 @@ function BuildHubAvailabilityWorldFixture(string $output, string $build): array
         $run[]=$call('Radar','SSRadarAcknowledgeMapProgress');
         $run[]=FilterExpr('LetBool',['VariableExpression'=>$get('SSRadarDirty'),'AssignmentExpression'=>$truth(false)]);
         $run[]=FilterExpr('LetBool',['VariableExpression'=>$get('SSRadarScanActive'),'AssignmentExpression'=>$truth(true)]);
+        $run[]=$let('ShownBefore',$array('Array_Length',$get('SSRadarDisplayIndices')));
         for($refresh=0;$refresh<5*count($hubTypes);$refresh++){$run[]=$call('Radar','SSRadarRefreshAvailability');}
         $run[]=$assert($get('SSRadarAvailabilityZoneReady6'),'native full refresh cycle restores zone readiness after cache-only seam');
         $run[]=$assert($call('Radar','SSRadarIsPuzzleAvailable',[$i($point['pid']),$i(6)],FilterPointer($fn,'Boolean')),'native full refresh cycle restores actual available membership');
         $run[]=$assert($get('SSRadarDirty'),'restoring native membership invalidates cached candidate search');
         $run[]=$assert($math('Not_PreBool',$get('SSRadarScanActive')),'restoring native membership cancels unfinished stale scan');
         $run[]=$assert($get('SSRadarMapProgressDirty'),'restoring native membership marks actual map visibility dirty');
-        $run[]=$assert($math('EqualEqual_IntInt',$array('Array_Length',$get('SSRadarDisplayIndices')),$i(0)),'restoring native membership discards stale committed pins');
+        $run[]=$assert($math('EqualEqual_IntInt',$array('Array_Length',$get('SSRadarDisplayIndices')),$l('ShownBefore')),'restoring native membership keeps shown pins on screen until the next update prunes them');
         $run[]=FilterExpr('LetBool',['VariableExpression'=>$s('DistantChosen'),'AssignmentExpression'=>$truth(true)]);
         $run[]=['label'=>'DistantNext'.$n];
     }
@@ -240,7 +241,7 @@ function BuildHubAvailabilityWorldFixture(string $output, string $build): array
     $run[]=$assert($math('Greater_IntInt',$s('OtherNegativeControls'),$i(0)),'unavailable control from another puzzle type exercised');
     $run[]=$assert($math('Greater_IntInt',$s('VisibleControls'),$i(0)),'at least one available unsolved control remains visible');
     $run[]=FilterExpr('LetBool',['VariableExpression'=>$s('Passed'),'AssignmentExpression'=>$truth(true)]);$run[]=$jump('Done');$run[]=['label'=>'Fail'];$run[]=['label'=>'Done'];$run[]=FilterCall($b->functions['Finish'],[],'LocalFinalFunction');
-    $b->define('RunProof',[],['Data'=>'Object','NativeObjects'=>'Array','Boolean'=>'Bool'],$run);
+    $b->define('RunProof',[],['Data'=>'Object','NativeObjects'=>'Array','Boolean'=>'Bool','ShownBefore'=>'Int'],$run);
     foreach($b->asset->Exports[$fn-1]->LoadedProperties as$p){if($p->Name==='Data'){$p->PropertyClass=$b->native['PuzzleData'];}if($p->Name==='NativeObjects'){$p->Inner=$b->field('Object','NativeObjects');$p->Inner->PropertyClass=$b->native['PuzzleData'];}}
     $options=$b->call('KismetStringLibrary','Concat_StrStr',[$b->call('KismetStringLibrary','Concat_StrStr',[$b->call('KismetStringLibrary','Concat_StrStr',[$str('?game=/Script/Engine.GameModeBase?check='),$b->call('KismetStringLibrary','Conv_IntToString',[$s('FailureCheck')])]),$str('?pid=')]),$b->call('KismetStringLibrary','Conv_IntToString',[$s('ControlPid')])]);
     $travel=static fn(bool$pass):object=>$b->call('GameplayStatics','OpenLevel',[FilterExpr('Self'),$name('/Game/SaveStatsTests/'.($pass?'SSRadarPass':'SSRadarFail')),$truth(true),$options]);

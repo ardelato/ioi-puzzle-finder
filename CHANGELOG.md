@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The compass shows its pins straight away when it comes back (after you
+  show it again, a solve or a menu) or when you change what it shows,
+  instead of going blank for about a second; it drops only the pins that
+  no longer apply and finds new ones behind them.
+
 ## 0.3.0 (2026-11-28)
 
 - Replace **Show random-spot puzzles** with **Show daily puzzles**, on to start

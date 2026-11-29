@@ -503,12 +503,14 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     }
     foreach (['SSRadarSetSelection', 'SSRadarSetView', 'SSRadarApplyView', 'SSRadarChangeZoom', 'SSRadarCycleSize', 'SSRadarToggleEnabled', 'SSRadarIsSolved', 'SSRadarAcknowledgeMapProgress', 'SSRadarSetMapWidget',
         'SSRadarRefreshAvailability', 'SSRadarIsPuzzleAvailable', 'SSRadarRefreshSites', 'SSRadarSitePuzzle', 'SSRadarIsSiteLive', 'SSRadarSiteIcon', 'SSRadarRefreshPentadFocus', 'SSRadarIsPentadRelicVisible', 'SSRadarMatchesPentadFocus', 'SSRadarHandleShortcut', ...array_values($inputCallbacks),
-        'SSRadarLoadSettings', 'SSRadarSaveSettings', 'SSRadarRequestSave', 'SSRadarRegisterKeys', 'SSRadarRebind', 'SSRadarResetKeys', 'SSRadarSetHideDone', 'SSRadarApplyIcon', 'SSRadarStartScan', 'SSRadarScan', 'SSRadarIsPointShown', 'SSRadarRender', 'SSRadarRenderMarkers', 'SSRadarInitMaze', 'SSRadarRefreshMaze', 'SSRadarRenderMaze', 'SSRadarUpdate', 'SSRadarTick', 'OnInitialized', 'Construct', 'Destruct'] as $fn) { $b->reserve($fn); }
+        'SSRadarLoadSettings', 'SSRadarSaveSettings', 'SSRadarRequestSave', 'SSRadarRegisterKeys', 'SSRadarRebind', 'SSRadarResetKeys', 'SSRadarSetHideDone', 'SSRadarApplyIcon', 'SSRadarStartScan', 'SSRadarScan', 'SSRadarIsPointShown', 'SSRadarPruneDisplay', 'SSRadarRender', 'SSRadarRenderMarkers', 'SSRadarInitMaze', 'SSRadarRefreshMaze', 'SSRadarRenderMaze', 'SSRadarUpdate', 'SSRadarTick', 'OnInitialized', 'Construct', 'Destruct'] as $fn) { $b->reserve($fn); }
     $specialCompletion = AddRadarSpecialCompletion($b, $index['specialCompletions'] ?? []);
     $makeVec = static fn(object $x, object $y): object => $math('MakeVector2D', $x, $y);
     $labelText = static fn(string $n, string $text): object => $b->method($state($n), 'TextBlock', 'SetText', [$b->call('KismetTextLibrary', 'Conv_StringToText', [FilterExpr('StringConst', ['Value' => $text])])]);
-    $clear = [$array('Array_Clear', $state('SSRadarDisplayIndices')), $array('Array_Clear', $state('SSRadarBestIndices')), $array('Array_Clear', $state('SSRadarBestDistances')),
-        $setBool('SSRadarScanActive', $bool(false)), $setBool('SSRadarDirty', $bool(true)), $visible('SSRadarCanvas', 1)];
+    // Invalidating restarts the search but keeps the shown pins: the next update drops the ones
+    // that no longer qualify and the rest stay on screen until the new search commits.
+    $clear = [$array('Array_Clear', $state('SSRadarBestIndices')), $array('Array_Clear', $state('SSRadarBestDistances')),
+        $setBool('SSRadarScanActive', $bool(false)), $setBool('SSRadarDirty', $bool(true))];
     $revise = static fn(): object => $set('SSRadarRevision', $math('Add_IntInt', $state('SSRadarRevision'), $i(1)));
     $b->define('SSRadarAcknowledgeMapProgress', [], [], [$setBool('SSRadarMapProgressDirty', $bool(false))]);
     $b->define('SSRadarSetMapWidget', ['Widget' => 'Object'], [], [$set('SSRadarMapWidget', FilterVariable($b->functions['SSRadarSetMapWidget'], 'Widget'))]);
@@ -926,6 +928,18 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $unless($localCall('SSRadarIsPuzzleAvailable', [$l('PuzzleId'), $l('AvailabilityZone')]), 'No'),
         FilterExpr('Return', ['ReturnExpression' => $math('Not_PreBool', $localCall('SSRadarIsSolved', [$l('PuzzleId')]))]),
         ['label' => 'No'], FilterExpr('Return', ['ReturnExpression' => $bool(false)])], null, 'Bool');
+    // Drop the shown points that no longer qualify, keeping the others in order.
+    $fn = $b->functions['SSRadarPruneDisplay'];
+    $l = static fn(string $n): object => FilterVariable($fn, $n);
+    $let = static fn(string $n, object $e): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $l($n), 'Expression' => $e]);
+    $b->define('SSRadarPruneDisplay', [], ['Index' => 'Int', 'Point' => 'Int'], [
+        $let('Index', $array('Array_Length', $state('SSRadarDisplayIndices'))),
+        ['label' => 'Loop'], $unless($math('Greater_IntInt', $l('Index'), $i(0)), 'Done'),
+        $let('Index', $math('Subtract_IntInt', $l('Index'), $i(1))),
+        $array('Array_Get', $state('SSRadarDisplayIndices'), $l('Index'), $l('Point')),
+        $unless($math('Not_PreBool', $localCall('SSRadarIsPointShown', [$l('Point')])), 'Loop'),
+        $array('Array_Remove', $state('SSRadarDisplayIndices'), $l('Index')), $jump('Loop'),
+        ['label' => 'Done']]);
     $fn = $b->functions['SSRadarRender'];
     $l = static fn(string $n): object => FilterVariable($fn, $n);
     $let = static fn(string $n, object $e): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $l($n), 'Expression' => $e]);
@@ -955,8 +969,9 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
             $unless($math('Greater_FloatFloat', $math('Subtract_FloatFloat', $l('Z'), $state('SSRadarPlayerZ')), $f(1000)), 'Below' . $pin), $labelText('SSRadarHeight' . $pin, '^'), $jump('Next' . $pin),
             ['label' => 'Below' . $pin], $unless($math('Less_FloatFloat', $math('Subtract_FloatFloat', $l('Z'), $state('SSRadarPlayerZ')), $f(-1000)), 'Level' . $pin), $labelText('SSRadarHeight' . $pin, 'v'), $jump('Next' . $pin),
             ['label' => 'Level' . $pin], $labelText('SSRadarHeight' . $pin, ''), $jump('Next' . $pin),
-            // A shown pin went stale (solved, gone, filtered out): hide it and search again.
-            ['label' => 'Stale' . $pin], $setBool('SSRadarDirty', $bool(true)), $setBool('SSRadarScanActive', $bool(false)),
+            // A shown pin went stale (solved, gone, filtered out): hide it and search again, unless a
+            // search is already running; restarting that one on every frame would never let it finish.
+            ['label' => 'Stale' . $pin], $unless($math('Not_PreBool', $state('SSRadarScanActive')), 'Hide' . $pin), $setBool('SSRadarDirty', $bool(true)),
             ['label' => 'Hide' . $pin], $visible('SSRadarPin' . $pin, 1), $visible('SSRadarHeight' . $pin, 1), ['label' => 'Next' . $pin]];
     }
     $b->define('SSRadarRender', [], ['Point' => 'Int', 'AvailabilityZone' => 'Int', 'Spawn' => 'Int', 'PointType' => 'Int', 'Texture' => 'Object', 'X' => 'Float', 'Y' => 'Float', 'Z' => 'Float', 'DX' => 'Float', 'DY' => 'Float', 'ScreenX' => 'Float', 'ScreenY' => 'Float', 'Sin' => 'Float', 'Cos' => 'Float'], $render);
@@ -1048,8 +1063,9 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         // Without a selected type this radar indexes, it still shows: map markers, heading and range.
         $unless($math('NotEqual_IntInt', $math('And_IntInt', $state('SSRadarSelectedMask'), $i($radarMask)), $i(0)), 'NoTypes'),
         $let('CellX', $floorCell($p('PlayerX'), $index['originCellX'])), $let('CellY', $floorCell($p('PlayerY'), $index['originCellY'])),
+        // Keep what still qualifies on screen while the new search runs behind it.
         $unless($math('BooleanOR', $state('SSRadarDirty'), $p('Teleported')), 'Movement'),
-        $array('Array_Clear', $state('SSRadarDisplayIndices')), $jump('Restart'),
+        $localCall('SSRadarPruneDisplay'), $jump('Restart'),
         ['label' => 'Movement'], $unless($math('Not_PreBool', $state('SSRadarScanActive')), 'Unchanged'),
         $unless($math('BooleanOR',
             $math('BooleanOR', $math('NotEqual_IntInt', $p('CellX'), $state('SSRadarCellX')), $math('NotEqual_IntInt', $p('CellY'), $state('SSRadarCellY'))),
