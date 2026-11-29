@@ -300,8 +300,12 @@ foreach (['"sandboxZones"', '"spawnedPuzzles"', '"KrakenId"', '"SSRadarLiveTypeB
 }
 $importNames = array_map(static fn(object $import): string => $import->ObjectName, $liveRadar->Imports);
 CheckRadarHud(in_array('SophiaGameState', $importNames, true) && in_array('SandboxZone', $importNames, true) && in_array('GetGameState', $importNames, true) && in_array('K2_GetActorLocation', $importNames, true), 'Refresh needs SophiaGameState, SandboxZone, GetGameState and K2_GetActorLocation imports.');
-CheckRadarHud($calls('SSRadarUpdate', 'SSRadarRefreshSites') && $calls('SSRadarScan', 'SSRadarSitePuzzle') && $calls('SSRadarRender', 'SSRadarSitePuzzle') && $calls('SSRadarIsSiteLive', 'SSRadarIsSolved'),
-    'Update must refresh sites; scan and render must ask SSRadarSitePuzzle; the map query must hide solved puzzles.');
+CheckRadarHud($calls('SSRadarUpdate', 'SSRadarRefreshSites') && $calls('SSRadarScan', 'SSRadarSitePuzzle') && $calls('SSRadarIsPointShown', 'SSRadarSitePuzzle') && $calls('SSRadarIsSiteLive', 'SSRadarIsSolved'),
+    'Update must refresh sites; scan and the shown-pin check must ask SSRadarSitePuzzle; the map query must hide solved puzzles.');
+// Shown pins survive a new search: update prunes them through the same check render draws with.
+CheckRadarHud($calls('SSRadarRender', 'SSRadarIsPointShown') && $calls('SSRadarPruneDisplay', 'SSRadarIsPointShown') && $calls('SSRadarUpdate', 'SSRadarPruneDisplay')
+    && $calls('SSRadarIsPointShown', 'SSRadarIsSolved') && $calls('SSRadarIsPointShown', 'SSRadarIsPuzzleAvailable') && $calls('SSRadarIsPointShown', 'SSRadarMatchesPentadFocus'),
+    'Render and the update prune must share SSRadarIsPointShown, which checks sites, availability, Pentad focus and completion.');
 CheckRadarHud(($liveManifest['liveSites']['sites'] ?? 0) === 2 && $liveManifest['liveSites']['randomSpotHubIds'] === 2 && $liveManifest['liveSites']['actorsPerRefresh'] === 128 && $liveManifest['liveSites']['matchRadiusCm'] === 400, 'Radar manifest must describe the live-site contract.');
 // Every local a radar function's bytecode names must be one of that function's properties;
 // the game only warns about a missing one, then runs the code against nothing.

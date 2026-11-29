@@ -118,8 +118,10 @@ function BuildRadarLiveFixture(string $output): array
         $assert($pinVisible(0, 1), 'dense completed committed pin hides before refill'), $assert($get('SSRadarDirty'), 'dense completion invalidates query'),
         $let('ReadsBefore', $get('SSRadarProgressQueriesTotal')), $step(),
         $assert($equalInt($get('SSRadarVisitedLastUpdate'), 128), 'live refill first callback budget128'),
-        $assert($equalInt($count(), 0), 'live refill does not commit partial nearest set'),
-        $assert($equalInt($math('Subtract_IntInt', $get('SSRadarProgressQueriesTotal'), $l('ReadsBefore')), 128), 'first refill does exactly128 native status reads'),
+        $assert($equalInt($count(), 23), 'live refill keeps the 23 unsolved shown pins and drops only the solved one'),
+        $assert($pinVisible(0, 3), 'kept pins stay on screen while the refill runs'),
+        // 24 checks to prune the shown list, 128 candidates, then 23 kept pins drawn.
+        $assert($equalInt($math('Subtract_IntInt', $get('SSRadarProgressQueriesTotal'), $l('ReadsBefore')), 175), 'first refill does exactly175 native status reads'),
         $step(), $assert($equalInt($get('SSRadarVisitedLastUpdate'), 128), 'live refill second callback budget128'),
         $step(), $assert($equalInt($get('SSRadarVisitedLastUpdate'), 44), 'live refill finishes remaining44'), $assert($equalInt($count(), 24), 'dense refill completes rather than restarting forever'),
         $array('Array_Get', $get('SSRadarDisplayIndices'), $i(0), $l('FirstPoint')),
