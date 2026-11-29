@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- The Puzzles tab's search box now hides ticked types that don't match too,
+  instead of keeping every ticked type listed whatever you type. A type the
+  search hides stays ticked, and its pins stay on the map and compass; clear
+  the search to see it again.
+
 ## 0.3.0 (2026-11-28)
 
 - Replace **Show random-spot puzzles** with **Show daily puzzles**, on to start

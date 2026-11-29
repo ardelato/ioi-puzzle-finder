@@ -237,6 +237,7 @@ try {
     CheckFilter(isset($exports['SSOverlaySearch']) && str_contains($zoneRows, '"Path":["SSOverlaySearch"]') && str_contains($zoneRows, '"Value":"Matchbox"'), 'Rows must follow the search box.');
     $lenImport = -1 - array_search('Len', array_column($generated->Imports, 'ObjectName'), true);
     CheckFilter(substr_count($zoneRows, '"StackNode":' . $lenImport . ',') === count($details->typeKeys), 'An empty search must list every row (UE4 Contains is false for an empty string).');
+    CheckFilter(!str_contains($zoneRows, '"Path":["SSOverlayType_'), 'The search must hide ticked types too: a row must not stay listed because it is ticked.');
     CheckFilter(!str_contains(json_encode($exports['SSOverlayShowTabPuzzles']->ScriptBytecode, JSON_THROW_ON_ERROR), 'SetPosition'), 'Switching tabs must not resize the box.');
     CheckFilter(str_contains($zoneRows, '"Path":["DisplayIndex"]') && str_contains($zoneRows, '"Path":["SSOverlayZoneLabel"]'), 'The zone title must come from the selected zone entry.');
     CheckFilter(str_contains($zoneRows, '"Path":["SSOverlayView_hideDone"]') && isset($exports['SSOverlayCheck_view_hideDone']), 'Completed types must be hideable.');
