@@ -503,7 +503,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     }
     foreach (['SSRadarSetSelection', 'SSRadarSetView', 'SSRadarApplyView', 'SSRadarChangeZoom', 'SSRadarCycleSize', 'SSRadarToggleEnabled', 'SSRadarIsSolved', 'SSRadarAcknowledgeMapProgress', 'SSRadarSetMapWidget',
         'SSRadarRefreshAvailability', 'SSRadarIsPuzzleAvailable', 'SSRadarRefreshSites', 'SSRadarSitePuzzle', 'SSRadarIsSiteLive', 'SSRadarSiteIcon', 'SSRadarRefreshPentadFocus', 'SSRadarIsPentadRelicVisible', 'SSRadarMatchesPentadFocus', 'SSRadarHandleShortcut', ...array_values($inputCallbacks),
-        'SSRadarLoadSettings', 'SSRadarSaveSettings', 'SSRadarRequestSave', 'SSRadarRegisterKeys', 'SSRadarRebind', 'SSRadarResetKeys', 'SSRadarSetHideDone', 'SSRadarApplyIcon', 'SSRadarStartScan', 'SSRadarScan', 'SSRadarRender', 'SSRadarRenderMarkers', 'SSRadarInitMaze', 'SSRadarRefreshMaze', 'SSRadarRenderMaze', 'SSRadarUpdate', 'SSRadarTick', 'OnInitialized', 'Construct', 'Destruct'] as $fn) { $b->reserve($fn); }
+        'SSRadarLoadSettings', 'SSRadarSaveSettings', 'SSRadarRequestSave', 'SSRadarRegisterKeys', 'SSRadarRebind', 'SSRadarResetKeys', 'SSRadarSetHideDone', 'SSRadarApplyIcon', 'SSRadarStartScan', 'SSRadarScan', 'SSRadarIsPointShown', 'SSRadarRender', 'SSRadarRenderMarkers', 'SSRadarInitMaze', 'SSRadarRefreshMaze', 'SSRadarRenderMaze', 'SSRadarUpdate', 'SSRadarTick', 'OnInitialized', 'Construct', 'Destruct'] as $fn) { $b->reserve($fn); }
     $specialCompletion = AddRadarSpecialCompletion($b, $index['specialCompletions'] ?? []);
     $makeVec = static fn(object $x, object $y): object => $math('MakeVector2D', $x, $y);
     $labelText = static fn(string $n, string $text): object => $b->method($state($n), 'TextBlock', 'SetText', [$b->call('KismetTextLibrary', 'Conv_StringToText', [FilterExpr('StringConst', ['Value' => $text])])]);
@@ -904,6 +904,28 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $array('Array_Get', $state('SSRadarOffsets'), $math('Add_IntInt', $l('Cell'), $math('Add_IntInt', $math('Subtract_IntInt', $state('SSRadarMaxCol'), $state('SSRadarMinCol')), $i(1))), $l('Offset')), $set('SSRadarEnd', $l('Offset')), $jump('Loop'),
         ['label' => 'Commit'], $set('SSRadarDisplayIndices', $state('SSRadarBestIndices')), $setBool('SSRadarScanActive', $bool(false)), $set('SSRadarWait', $f(0.5)), ['label' => 'Done']];
     $b->define('SSRadarScan', [], ['Point' => 'Int', 'PuzzleId' => 'Int', 'AvailabilityZone' => 'Int', 'Spawn' => 'Int', 'Rank' => 'Int', 'Insert' => 'Int', 'ExistingPoint' => 'Int', 'ExistingRank' => 'Int', 'Cell' => 'Int', 'Offset' => 'Int', 'Bit' => 'Int', 'X' => 'Float', 'Y' => 'Float', 'DX' => 'Float', 'DY' => 'Float', 'Distance' => 'Float', 'ExistingDistance' => 'Float'], $scan);
+    // Whether a point the compass already shows still qualifies now: its type is selected, daily
+    // puzzles are on if it is one, and it is live, available, in the Pentad focus and unsolved.
+    $fn = $b->functions['SSRadarIsPointShown'];
+    $l = static fn(string $n): object => FilterVariable($fn, $n);
+    $let = static fn(string $n, object $e): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $l($n), 'Expression' => $e]);
+    $b->define('SSRadarIsPointShown', ['Point' => 'Int'], ['PointType' => 'Int', 'Bit' => 'Int', 'Spawn' => 'Int', 'PuzzleId' => 'Int', 'AvailabilityZone' => 'Int'], [
+        $array('Array_Get', $state('SSRadarPointTypes'), $l('Point'), $l('PointType')),
+        $array('Array_Get', $state('SSRadarTypeBits'), $l('PointType'), $l('Bit')),
+        $unless($math('NotEqual_IntInt', $math('And_IntInt', $state('SSRadarSelectedMask'), $l('Bit')), $i(0)), 'No'),
+        $array('Array_Get', $state('SSRadarPuzzleIds'), $l('Point'), $l('PuzzleId')),
+        $array('Array_Get', $state('SSRadarSpawn'), $l('Point'), $l('Spawn')),
+        $unless($math('NotEqual_IntInt', $l('Spawn'), $i(0)), 'Fixed'),
+        $unless($state('SSRadarIncludeSites'), 'No'),
+        $let('PuzzleId', $localCall('SSRadarSitePuzzle', [$l('Point')])),
+        $unless($math('Greater_IntInt', $l('PuzzleId'), $i(0)), 'No'),
+        ['label' => 'Fixed'],
+        $unless($localCall('SSRadarMatchesPentadFocus', [$l('Point'), $l('PuzzleId')]), 'No'),
+        $array('Array_Get', $state('SSRadarHubAvailabilityZones'), $l('Point'), $l('AvailabilityZone')),
+        $unless($math('BooleanOR', $state('SSRadarIncludeSites'), $math('LessEqual_IntInt', $l('AvailabilityZone'), $i(0))), 'No'),
+        $unless($localCall('SSRadarIsPuzzleAvailable', [$l('PuzzleId'), $l('AvailabilityZone')]), 'No'),
+        FilterExpr('Return', ['ReturnExpression' => $math('Not_PreBool', $localCall('SSRadarIsSolved', [$l('PuzzleId')]))]),
+        ['label' => 'No'], FilterExpr('Return', ['ReturnExpression' => $bool(false)])], null, 'Bool');
     $fn = $b->functions['SSRadarRender'];
     $l = static fn(string $n): object => FilterVariable($fn, $n);
     $let = static fn(string $n, object $e): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $l($n), 'Expression' => $e]);
@@ -911,16 +933,9 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     foreach (range(0, 23) as $pin) {
         $render = [...$render, $unless($math('Less_IntInt', $i($pin), $array('Array_Length', $state('SSRadarDisplayIndices'))), 'Hide' . $pin),
             $array('Array_Get', $state('SSRadarDisplayIndices'), $i($pin), $l('Point')),
-            $array('Array_Get', $state('SSRadarPuzzleIds'), $l('Point'), $l('PuzzleId')),
+            $unless($localCall('SSRadarIsPointShown', [$l('Point')]), 'Stale' . $pin),
             $array('Array_Get', $state('SSRadarSpawn'), $l('Point'), $l('Spawn')),
-            $unless($math('NotEqual_IntInt', $l('Spawn'), $i(0)), 'Fixed' . $pin),
-            $let('PuzzleId', $localCall('SSRadarSitePuzzle', [$l('Point')])),
-            $unless($math('Greater_IntInt', $l('PuzzleId'), $i(0)), 'Solved' . $pin),
-            ['label' => 'Fixed' . $pin],
-            $unless($localCall('SSRadarMatchesPentadFocus', [$l('Point'), $l('PuzzleId')]), 'Solved' . $pin),
             $array('Array_Get', $state('SSRadarHubAvailabilityZones'), $l('Point'), $l('AvailabilityZone')),
-            $unless($localCall('SSRadarIsPuzzleAvailable', [$l('PuzzleId'), $l('AvailabilityZone')]), 'Solved' . $pin),
-            $unless($math('Not_PreBool', $localCall('SSRadarIsSolved', [$l('PuzzleId')])), 'Solved' . $pin),
             $array('Array_Get', $state('SSRadarX'), $l('Point'), $l('X')), $array('Array_Get', $state('SSRadarY'), $l('Point'), $l('Y')), $array('Array_Get', $state('SSRadarZ'), $l('Point'), $l('Z')),
             $let('DX', $math('Subtract_FloatFloat', $l('X'), $state('SSRadarPlayerX'))), $let('DY', $math('Subtract_FloatFloat', $l('Y'), $state('SSRadarPlayerY'))),
             $unless($math('LessEqual_FloatFloat', $math('Add_FloatFloat', $math('Multiply_FloatFloat', $l('DX'), $l('DX')), $math('Multiply_FloatFloat', $l('DY'), $l('DY'))), $math('Multiply_FloatFloat', $state('SSRadarViewRadiusCm'), $state('SSRadarViewRadiusCm'))), 'Hide' . $pin),
@@ -940,10 +955,11 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
             $unless($math('Greater_FloatFloat', $math('Subtract_FloatFloat', $l('Z'), $state('SSRadarPlayerZ')), $f(1000)), 'Below' . $pin), $labelText('SSRadarHeight' . $pin, '^'), $jump('Next' . $pin),
             ['label' => 'Below' . $pin], $unless($math('Less_FloatFloat', $math('Subtract_FloatFloat', $l('Z'), $state('SSRadarPlayerZ')), $f(-1000)), 'Level' . $pin), $labelText('SSRadarHeight' . $pin, 'v'), $jump('Next' . $pin),
             ['label' => 'Level' . $pin], $labelText('SSRadarHeight' . $pin, ''), $jump('Next' . $pin),
-            ['label' => 'Solved' . $pin], $setBool('SSRadarDirty', $bool(true)), $setBool('SSRadarScanActive', $bool(false)),
+            // A shown pin went stale (solved, gone, filtered out): hide it and search again.
+            ['label' => 'Stale' . $pin], $setBool('SSRadarDirty', $bool(true)), $setBool('SSRadarScanActive', $bool(false)),
             ['label' => 'Hide' . $pin], $visible('SSRadarPin' . $pin, 1), $visible('SSRadarHeight' . $pin, 1), ['label' => 'Next' . $pin]];
     }
-    $b->define('SSRadarRender', [], ['Point' => 'Int', 'PuzzleId' => 'Int', 'AvailabilityZone' => 'Int', 'Spawn' => 'Int', 'PointType' => 'Int', 'Texture' => 'Object', 'X' => 'Float', 'Y' => 'Float', 'Z' => 'Float', 'DX' => 'Float', 'DY' => 'Float', 'ScreenX' => 'Float', 'ScreenY' => 'Float', 'Sin' => 'Float', 'Cos' => 'Float'], $render);
+    $b->define('SSRadarRender', [], ['Point' => 'Int', 'AvailabilityZone' => 'Int', 'Spawn' => 'Int', 'PointType' => 'Int', 'Texture' => 'Object', 'X' => 'Float', 'Y' => 'Float', 'Z' => 'Float', 'DX' => 'Float', 'DY' => 'Float', 'ScreenX' => 'Float', 'ScreenY' => 'Float', 'Sin' => 'Float', 'Cos' => 'Float'], $render);
     foreach ($b->asset->Exports[$fn - 1]->LoadedProperties as $property) {
         if ($property->Name === 'Texture') { $property->PropertyClass = $b->native['Texture2D']; }
     }
