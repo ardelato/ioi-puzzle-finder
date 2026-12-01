@@ -30,15 +30,17 @@ function DrawRadarArt(string $asset): GdImage
             imageline($large, (int)((128 + 118 * cos($radians)) * $scale), (int)((128 + 118 * sin($radians)) * $scale),
                 (int)((128 + 125 * cos($radians)) * $scale), (int)((128 + 125 * sin($radians)) * $scale), $gold);
         }
-    } elseif ($asset === 'SSRadHead') {
-        // The texture fills the template; the widget renders it at 18px.
-        $outline = $color(5, 35, 43, 0);
-        $cyan = $color(73, 226, 235, 0);
-        $highlight = $color(195, 255, 255, 8);
+    } elseif ($asset === 'SSRadHead' || $asset === 'SSBeaconA') {
+        // The texture fills the template; the widget renders it at 18px. The heading arrow is
+        // cyan; the return beacon's rim arrow is the same shape in the beacon's orange, as its
+        // own texture because a tint only darkens the cyan one.
+        [$outline, $body, $highlight] = $asset === 'SSRadHead'
+            ? [$color(5, 35, 43, 0), $color(73, 226, 235, 0), $color(195, 255, 255, 8)]
+            : [$color(43, 22, 5, 0), $color(255, 150, 40, 0), $color(255, 226, 180, 8)];
         imagefilledpolygon($large, [128 * $scale, 20 * $scale, 222 * $scale, 228 * $scale,
             128 * $scale, 182 * $scale, 34 * $scale, 228 * $scale], $outline);
         imagefilledpolygon($large, [128 * $scale, 33 * $scale, 209 * $scale, 214 * $scale,
-            128 * $scale, 174 * $scale, 47 * $scale, 214 * $scale], $cyan);
+            128 * $scale, 174 * $scale, 47 * $scale, 214 * $scale], $body);
         imagesetthickness($large, 3 * $scale);
         imageline($large, 128 * $scale, 42 * $scale, 128 * $scale, 164 * $scale, $highlight);
     } elseif (in_array($asset, ['SSButtonN', 'SSButtonH', 'SSButtonP'], true)) {
@@ -142,7 +144,7 @@ function BuildRadarArtMain(array $argv): int
     require_once __DIR__ . '/../lib/icon_texture.php';
     $template = $options['template'];
     $manifest = [];
-    foreach (['SSRadRing', 'SSRadHead', 'SSCheckNo', 'SSCheckOn', 'SSButtonN', 'SSButtonH', 'SSButtonP', 'SSToggle0', 'SSToggle1', 'SSBeacon0'] as $asset) {
+    foreach (['SSRadRing', 'SSRadHead', 'SSCheckNo', 'SSCheckOn', 'SSButtonN', 'SSButtonH', 'SSButtonP', 'SSToggle0', 'SSToggle1', 'SSBeacon0', 'SSBeaconA'] as $asset) {
         $pngPath = $output . DIRECTORY_SEPARATOR . $asset . '.png';
         $image = $asset === 'SSBeacon0' ? DrawBeaconArt($template) : DrawRadarArt($asset);
         try { if (!imagepng($image, $pngPath)) { throw new RuntimeException('Cannot write radar artwork.'); } }
@@ -155,7 +157,7 @@ function BuildRadarArtMain(array $argv): int
     if (file_put_contents($output . DIRECTORY_SEPARATOR . 'radar-art.json', $json) !== strlen($json)) {
         throw new RuntimeException('Cannot write radar artwork manifest.');
     }
-    echo "Packed ten radar and map HUD textures.\n";
+    echo "Packed eleven radar and map HUD textures.\n";
     return 0;
 }
 

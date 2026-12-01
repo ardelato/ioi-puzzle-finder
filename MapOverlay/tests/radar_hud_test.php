@@ -186,6 +186,10 @@ CheckRadarHud(($markerCalls['EqualEqual_ByteByte'] ?? 0) === 8 && ($markerCalls[
 CheckRadarHud($outerName($importNamed('PersonalTeleportEgg', 'Class')) === '/Script/IslandsofInsight' && ($markerCalls['GetAllActorsOfClass'] ?? 0) === 1 && ($markerCalls['K2_GetActorLocation'] ?? 0) === 1,
     'The return beacon must be found as the game\'s PersonalTeleportEgg actor.');
 CheckRadarHud($outerName($importNamed('SSBeacon0', 'Texture2D')) === '/Game/ASophia/UI/HUD/Markers/Textures/SSBeacon0', 'The beacon must wear its map pin\'s icon on the compass.');
+// Its rim arrow is its own orange texture: tinting the cyan heading arrow leaves it looking like a custom marker's.
+$beaconArrow = array_column($radarExports['SSRadarBeaconArrow']->Data, null, 'Name');
+CheckRadarHud($outerName($importNamed('SSBeaconA', 'Texture2D')) === '/Game/ASophia/UI/HUD/Markers/Textures/SSBeaconA' && !isset($beaconArrow['ColorAndOpacity'])
+    && str_contains(json_encode($beaconArrow['Brush'], JSON_THROW_ON_ERROR), '"Value":' . (-1 - array_search($importNamed('SSBeaconA', 'Texture2D'), $radar->Imports, true))), 'The beacon\'s rim arrow must use the orange arrow texture.');
 foreach (['SSRadarBeacon', 'SSRadarBeaconArrow', 'SSRadarBeaconDistance'] as $name) {
     $widget = $radarExports[$name] ?? null;
     CheckRadarHud($widget !== null && isset($radarFields[$name]) && array_column($widget->Data, 'Value', 'Name')['Visibility'] === 'ESlateVisibility::Collapsed', "{$name} must exist and start collapsed.");

@@ -504,7 +504,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     }
     // The return beacon wears its map pin: in range at its spot, beyond it an orange rim arrow and distance.
     $b->child('Image', 'SSRadarBeacon', [FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed'), $brush($texture(OVERLAY_BEACON_ICON))], 108, 108, 22, 22);
-    $b->child('Image', 'SSRadarBeaconArrow', [FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed'), $brush($texture('SSRadHead')), $linear('ColorAndOpacity', 1.0, 0.59, 0.16, 1)], 108, 108, 14, 14);
+    $b->child('Image', 'SSRadarBeaconArrow', [FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed'), $brush($texture('SSBeaconA'))], 108, 108, 14, 14);
     $b->child('TextBlock', 'SSRadarBeaconDistance', [OverlayText('Text', ''), $font(10), FilterEnum('Justification', 'ETextJustify', 'Center'),
         FilterStruct('ColorAndOpacity', 'SlateColor', [$linear('SpecifiedColor', 1.0, 0.76, 0.5, 1)]), FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed')], 108, 108, 52, 16);
     $b->arrayField('Object', 'SSRadarBeaconEggs', []);
