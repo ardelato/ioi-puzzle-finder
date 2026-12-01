@@ -17,6 +17,9 @@ declare(strict_types=1);
  */
 
 const OVERLAY_PIN_ZONES = 17;
+/** The return beacon's pin: its texture, and the name the map shows for it. */
+const OVERLAY_BEACON_ICON = 'SSBeacon0';
+const OVERLAY_BEACON_NAME = 'Return Beacon';
 
 /** Per-pin arrays and the type-and-zone grouping, from the render manifest's points. */
 function OverlayPinData(array $renderPoints, array $typeKeys): array
@@ -92,6 +95,21 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
     $native['Conv_VectorToTransform'] ??= OverlayImport($asset, 'Conv_VectorToTransform', $native['KismetMathLibrary'], '/Script/CoreUObject', 'Function');
     array_push($asset->NameMap, 'AddComponentByClass', 'FinishAddComponent', 'K2_DestroyComponent', 'Conv_VectorToTransform',
         'VisibleOnScreen', 'DrawNameOnMap', 'HideCompletionIcon', 'ShowInfoPanel', 'SupportsFastTravel', 'SizeMultiplier');
+    // The return beacon (see the beacon functions below).
+    $game = OverlayImport($asset, '/Script/IslandsofInsight', 0, '/Script/CoreUObject', 'Package');
+    $core = OverlayImport($asset, '/Script/CoreUObject', 0, '/Script/CoreUObject', 'Package');
+    foreach (['PersonalTeleportEgg', 'GoddessBeacon'] as $name) { $native[$name] = OverlayImport($asset, $name, $game, '/Script/CoreUObject', 'Class'); }
+    $native['Vector'] = OverlayImport($asset, 'Vector', $core, '/Script/CoreUObject', 'ScriptStruct');
+    $native['ChildActorComponent'] = OverlayImport($asset, 'ChildActorComponent', $engine, '/Script/CoreUObject', 'Class');
+    foreach (['GetAllActorsOfClass' => 'GameplayStatics', 'BeginDeferredActorSpawnFromClass' => 'GameplayStatics', 'FinishSpawningActor' => 'GameplayStatics',
+        'K2_DestroyActor' => 'Actor', 'K2_GetActorLocation' => 'Actor', 'SetActorHiddenInGame' => 'Actor', 'SetActorEnableCollision' => 'Actor', 'GetComponentByClass' => 'Actor',
+        'K2_TeleportTo' => 'Actor', 'Add_VectorVector' => 'KismetMathLibrary', 'Subtract_VectorVector' => 'KismetMathLibrary', 'MakeRotator' => 'KismetMathLibrary'] as $method => $ownerClass) {
+        $native[$method] ??= OverlayImport($asset, $method, $native[$ownerClass], '/Script/CoreUObject', 'Function');
+    }
+    $pearlPackage = OverlayImport($asset, '/Game/ASophia/GameObjects/Core/BP_Core', 0, '/Script/CoreUObject', 'Package');
+    $pearlClass = OverlayImport($asset, 'BP_Core_C', $pearlPackage, '/Script/Engine', 'BlueprintGeneratedClass');
+    $beaconPackage = OverlayImport($asset, '/Game/ASophia/UI/HUD/Markers/Textures/' . OVERLAY_BEACON_ICON, 0, '/Script/CoreUObject', 'Package');
+    $beaconIcon = OverlayImport($asset, OVERLAY_BEACON_ICON, $beaconPackage, '/Script/Engine', 'Texture2D');
     // Every type icon, indexed by its number (SSIcon012 is entry 12).
     $icons = [];
     foreach (GetOverlayTypes() as $info) {
@@ -165,6 +183,14 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
     $class->LoadedProperties[] = $field('Int', 'SSOverlayPinUsed');
     $class->LoadedProperties[] = $field('Bool', 'SSOverlayPinsReady');
     $class->LoadedProperties[] = $field('Object', 'SSOverlayPinHost', 'CPF_None', $native['Actor']);
+    $arrayField('Object', 'SSOverlayBeaconEggs', [], $native['Actor']);
+    $class->LoadedProperties[] = $field('Object', 'SSOverlayBeaconPoint', 'CPF_None', $native['Actor']);
+    $structField = static function (string $name, string $struct, int $size) use ($asset, $templates, $native): object {
+        $p = FilterField($templates['StructProperty'], $name);
+        $p->Struct = $native[$struct];
+        $p->ElementSize = $size;
+        return $p;
+    };
 
     $append = static function (string $name, array $locals, array $code) use ($asset, $class, $owner, $functionTemplate): int {
         $index = count($asset->Exports) + 1;
@@ -210,6 +236,10 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
     $l = static fn(string $n): object => FilterVariable($fn, $n);
     $let = static fn(string $n, object $v): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $l($n), 'Expression' => $v]);
     $append('SSOverlayDropPins', [$field('Int', 'Index'), $field('Object', 'Emitter', 'CPF_None', $native['MarkerEmitter'])], [
+        // The return beacon's hidden pearl goes with the map too.
+        $unless($call('IsValid', [$s('SSOverlayBeaconPoint')]), 'NoBeacon'),
+        FilterContext($s('SSOverlayBeaconPoint'), FilterCall($native['K2_DestroyActor'], [], 'FinalFunction'), FilterVoidPointer()),
+        ['label' => 'NoBeacon'],
         $unless($call('Greater_IntInt', [$call('Array_Length', [$s('SSOverlayPinSlots')]), $int(0)]), 'Destroyed'),
         FilterCall($hide, [], 'LocalFinalFunction'),
         $let('Index', $int(0)), ['label' => 'Destroy'],
@@ -341,7 +371,78 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         FilterExpr('LetBool', ['VariableExpression' => $member($l('Emitter'), 'VisibleOnMap'), 'AssignmentExpression' => $l('Visible')]),
         ['label' => 'Done'], ...FilterReturn(),
     ]);
+
+    // The return beacon. The game keeps the player's one beacon as a PersonalTeleportEgg actor
+    // with no map marker, and its map only fast travels to a marker that belongs to one of its
+    // own travel points (a hold on any other marker crashes the game). So while the map is open
+    // and a beacon is out, the map keeps one hidden, silent Great Pearl (BP_Core) whose arrival
+    // spot is the beacon, and shows that pearl's own marker as the beacon's pin. The game then
+    // does the travel itself. A pearl arrives the player at a spot away from its centre, so the
+    // pearl stands that far from the beacon, while its pin is put on the beacon itself.
+    // The map keeps a list of the markers it has seen, and a marker that goes away while the map
+    // is open crashes it: the pearl is only ever moved or hidden here, and destroyed (with the
+    // pin emitters, in SSOverlayDropPins) once the map has closed.
+    $fn = count($asset->Exports) + 1;
+    $l = static fn(string $n): object => FilterVariable($fn, $n);
+    $let = static fn(string $n, object $v): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $l($n), 'Expression' => $v]);
+    $float = static fn(float $v): object => FilterExpr('FloatConst', ['Value' => $v]);
+    $on = static fn(object $object, string $method, array $args = [], ?object $result = null): object =>
+        FilterContext($object, FilterCall($native[$method], $args, 'FinalFunction'), $result ?? FilterVoidPointer());
+    $point = static fn(): object => $s('SSOverlayBeaconPoint');
+    $pointEmitter = static fn(): object => $let('Emitter', FilterContext($point(), FilterVariable($native['GoddessBeacon'], 'MarkerEmitter', true), FilterPointer($native['GoddessBeacon'], 'MarkerEmitter')));
+    $beacon = $append('SSOverlayBeacon', [
+        $field('Object', 'Egg', 'CPF_None', $native['Actor']), $field('Object', 'Sound', 'CPF_None', $native['ActorComponent']),
+        $field('Object', 'Emitter', 'CPF_None', $native['MarkerEmitter']),
+        $structField('Target', 'Vector', 12), $structField('Arrival', 'Vector', 12), $structField('Centre', 'Vector', 12), $structField('Reach', 'Vector', 12),
+    ], [
+        $call('GetAllActorsOfClass', [FilterExpr('Self'), FilterExpr('ObjectConst', ['Value' => $native['PersonalTeleportEgg']]), $s('SSOverlayBeaconEggs')]),
+        $unless($call('Greater_IntInt', [$call('Array_Length', [$s('SSOverlayBeaconEggs')]), $int(0)]), 'Gone'),
+        $call('Array_Get', [$s('SSOverlayBeaconEggs'), $int(0), $l('Egg')]),
+        $call('Array_Clear', [$s('SSOverlayBeaconEggs')]),
+        $unless($call('IsValid', [$l('Egg')]), 'Gone'),
+        $unless($call('Not_PreBool', [$call('IsValid', [$point()])]), 'Place'),
+        $setState('SSOverlayBeaconPoint', $call('BeginDeferredActorSpawnFromClass', [FilterExpr('Self'), FilterExpr('ObjectConst', ['Value' => $pearlClass]), $origin(),
+            FilterExpr('ByteConst', ['Value' => 1]), FilterExpr('NoObject')])),
+        $unless($call('IsValid', [$point()]), 'Done'),
+        $call('FinishSpawningActor', [$point(), $origin()]),
+        // Nothing of the pearl is seen, heard or touched: only its marker is used.
+        $on($point(), 'SetActorHiddenInGame', [$bool(true)]),
+        $on($point(), 'SetActorEnableCollision', [$bool(false)]),
+        $let('Sound', $on($point(), 'GetComponentByClass', [FilterExpr('ObjectConst', ['Value' => $native['ChildActorComponent']])], FilterPointer($fn, 'Sound'))),
+        $unless($call('IsValid', [$l('Sound')]), 'Silent'),
+        $on($l('Sound'), 'K2_DestroyComponent', [$point()]),
+        ['label' => 'Silent'],
+        $pointEmitter(),
+        $unless($call('IsValid', [$l('Emitter')]), 'Done'),
+        // A pearl's marker already is a travel point shown in every zone; only its look changes.
+        $setMember($l('Emitter'), 'SizeMultiplier', $float(1.0)),
+        $setMember($l('Emitter'), 'mapTex', FilterExpr('ObjectConst', ['Value' => $beaconIcon])),
+        $setMember($l('Emitter'), 'MarkerName', $call('Conv_StringToText', [FilterExpr('StringConst', ['Value' => OVERLAY_BEACON_NAME])])),
+        ['label' => 'Place'],
+        // Reach is how far from its centre the pearl arrives the player. The pearl moves so that
+        // spot is a little above the beacon (the player lands on the ground rather than in it).
+        $let('Centre', $on($point(), 'K2_GetActorLocation', [], FilterPointer($fn, 'Centre'))),
+        $let('Arrival', FilterContext($point(), FilterExpr('VirtualFunction', ['VirtualFunctionName' => 'BP_GetDestination', 'Parameters' => []]), FilterPointer($fn, 'Arrival'))),
+        $let('Reach', $call('Subtract_VectorVector', [$l('Arrival'), $l('Centre')])),
+        $let('Target', $on($l('Egg'), 'K2_GetActorLocation', [], FilterPointer($fn, 'Target'))),
+        $on($point(), 'K2_TeleportTo', [
+            $call('Subtract_VectorVector', [$call('Add_VectorVector', [$l('Target'), $call('MakeVector', [$float(0.0), $float(0.0), $float(100.0)])]), $l('Reach')]),
+            $call('MakeRotator', [$float(0.0), $float(0.0), $float(0.0)])]),
+        $pointEmitter(),
+        $unless($call('IsValid', [$l('Emitter')]), 'Done'),
+        // A marker keeps the position its actor had when it registered, so the pin is given the
+        // beacon's position outright.
+        $setMember($l('Emitter'), 'position', $l('Target')),
+        FilterExpr('LetBool', ['VariableExpression' => $member($l('Emitter'), 'VisibleOnMap'), 'AssignmentExpression' => $bool(true)]),
+        $jump('Done'),
+        // No beacon out: the pearl, if the map has one, keeps its pin hidden.
+        ['label' => 'Gone'], $unless($call('IsValid', [$point()]), 'Done'),
+        $pointEmitter(),
+        $unless($call('IsValid', [$l('Emitter')]), 'Done'),
+        FilterExpr('LetBool', ['VariableExpression' => $member($l('Emitter'), 'VisibleOnMap'), 'AssignmentExpression' => $bool(false)]),
+        ['label' => 'Done'], ...FilterReturn(),
+    ]);
     $asset->NameMap = array_merge($asset->NameMap, [OVERLAY_PIN_HOST, 'MapWorldPositionOffset', 'Marker', 'VisibleOnMap', 'mapTex', 'MarkerName',
         'Array_Add', 'Array_Set', 'MakeVector', 'SSRadarIsSiteLive', 'SSRadarSiteIcon', 'SSRadarIsSolved', 'SSRadarIsPentadRelicVisible', 'SSRadarIsPuzzleAvailable', 'SSRadarFocusPuzzleId']);
-    return ['SetPin' => $set, 'HidePins' => $hide, 'PinVisible' => $visible];
+    return ['SetPin' => $set, 'HidePins' => $hide, 'PinVisible' => $visible, 'Beacon' => $beacon];
 }
