@@ -16,7 +16,8 @@ ordinary save backup before testing; no debug save or console command is needed.
   while the pointer is over it, without zooming the world map.
 - Enable the compass, close the map and move/turn. Check F8, F3, F4 and F10,
   radius text, screen size and height carets. Open menus and a puzzle input
-  screen; the compass should hide and resume appropriately.
+  screen; the compass should hide and resume appropriately. Solve a puzzle:
+  the compass should stay up while the experience and mastery bar shows.
 - On the Compass tab, rebind Zoom in to another key and check it works in play.
   Pick a key another compass action uses: the two should swap and the note
   should say so. Esc while picking keeps the old key; **Reset** restores
