@@ -1001,27 +1001,22 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $unless($valid($l('Social')), 'Slots'),
         $let('Count', $array('Array_Length', $pings())),
         ['label' => 'Slots']];
-    for ($marker = 0; $marker < $markerSlots; $marker++) {
-        $icon = 'SSRadarMarker' . $marker; $arrow = 'SSRadarMarkerArrow' . $marker; $distance = 'SSRadarMarkerDistance' . $marker;
-        $markers = [...$markers,
-            // Each slot takes the next MapMarker ping; other ping types are skipped.
-            ['label' => 'Find' . $marker], $unless($math('Less_IntInt', $l('Index'), $l('Count')), 'Hide' . $marker),
-            $array('Array_Get', $pings(), $l('Index'), $l('Ping')), $let('Index', $math('Add_IntInt', $l('Index'), $i(1))),
-            $unless($math('EqualEqual_ByteByte', $member('Ping', 'LocationPingInfo', 'PingType'), FilterExpr('ByteConst', ['Value' => 0])), 'Find' . $marker),
-            $let('MarkerLoc', $member('Ping', 'LocationPingInfo', 'Loc')),
+    // One mark's code, from its world position in MarkerLoc: the icon at its spot in range, else
+    // the rim arrow and distance.
+    $place = static fn(string $key, string $icon, string $arrow, string $distance): array => [
             $let('DX', $math('Subtract_FloatFloat', $member('MarkerLoc', 'Vector', 'X'), $state('SSRadarPlayerX'))),
             $let('DY', $math('Subtract_FloatFloat', $member('MarkerLoc', 'Vector', 'Y'), $state('SSRadarPlayerY'))),
             // Heading-up screen offsets in cm, +X right and +Y down, as the puzzle pins use.
             $let('RightCm', $math('Subtract_FloatFloat', $math('Multiply_FloatFloat', $l('DY'), $l('Cos')), $math('Multiply_FloatFloat', $l('DX'), $l('Sin')))),
             $let('DownCm', $math('Multiply_FloatFloat', $math('Add_FloatFloat', $math('Multiply_FloatFloat', $l('DX'), $l('Cos')), $math('Multiply_FloatFloat', $l('DY'), $l('Sin'))), $f(-1))),
             $let('Distance', $math('Sqrt', $math('Add_FloatFloat', $math('Multiply_FloatFloat', $l('RightCm'), $l('RightCm')), $math('Multiply_FloatFloat', $l('DownCm'), $l('DownCm'))))),
-            $unless($math('LessEqual_FloatFloat', $l('Distance'), $state('SSRadarViewRadiusCm')), 'Far' . $marker),
+            $unless($math('LessEqual_FloatFloat', $l('Distance'), $state('SSRadarViewRadiusCm')), 'Far' . $key),
             $b->method($state($icon), 'Widget', 'SetRenderTranslation', [$makeVec(
                 $math('Multiply_FloatFloat', $l('RightCm'), $math('Divide_FloatFloat', $f(96), $state('SSRadarViewRadiusCm'))),
                 $math('Multiply_FloatFloat', $l('DownCm'), $math('Divide_FloatFloat', $f(96), $state('SSRadarViewRadiusCm'))))]),
-            $visible($icon, 3), $visible($arrow, 1), $visible($distance, 1), $jump('Next' . $marker),
+            $visible($icon, 3), $visible($arrow, 1), $visible($distance, 1), $jump('Next' . $key),
             // Beyond the range: an arrow on the rim pointing at the marker, its distance just inside.
-            ['label' => 'Far' . $marker],
+            ['label' => 'Far' . $key],
             $let('UnitX', $math('Divide_FloatFloat', $l('RightCm'), $l('Distance'))), $let('UnitY', $math('Divide_FloatFloat', $l('DownCm'), $l('Distance'))),
             $b->method($state($arrow), 'Widget', 'SetRenderTranslation', [$makeVec($math('Multiply_FloatFloat', $l('UnitX'), $f(98)), $math('Multiply_FloatFloat', $l('UnitY'), $f(98)))]),
             $b->method($state($arrow), 'Widget', 'SetRenderTransformAngle', [$math('DegAtan2', $l('UnitX'), $math('Multiply_FloatFloat', $l('UnitY'), $f(-1)))]),
@@ -1031,11 +1026,20 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
             $let('DZ', $math('Subtract_FloatFloat', $member('MarkerLoc', 'Vector', 'Z'), $state('SSRadarPlayerZ'))),
             $let('LabelCm', $math('Sqrt', $math('Add_FloatFloat', $math('Multiply_FloatFloat', $l('Distance'), $l('Distance')), $math('Multiply_FloatFloat', $l('DZ'), $l('DZ'))))),
             $let('Meters', $math('Round', $math('Divide_FloatFloat', $l('LabelCm'), $f(100)))),
-            $unless($math('Less_IntInt', $l('Meters'), $i(1000)), 'Km' . $marker),
-            $setText($distance, $concat($intText($l('Meters')), $str(' m'))), $jump('Shown' . $marker),
-            ['label' => 'Km' . $marker], $let('Tenths', $math('Round', $math('Divide_FloatFloat', $l('LabelCm'), $f(10000)))),
+            $unless($math('Less_IntInt', $l('Meters'), $i(1000)), 'Km' . $key),
+            $setText($distance, $concat($intText($l('Meters')), $str(' m'))), $jump('Shown' . $key),
+            ['label' => 'Km' . $key], $let('Tenths', $math('Round', $math('Divide_FloatFloat', $l('LabelCm'), $f(10000)))),
             $setText($distance, $concat($concat($intText($math('Divide_IntInt', $l('Tenths'), $i(10))), $str('.')), $concat($intText($math('Percent_IntInt', $l('Tenths'), $i(10))), $str(' km')))),
-            ['label' => 'Shown' . $marker], $visible($icon, 1), $visible($arrow, 3), $visible($distance, 3), $jump('Next' . $marker),
+            ['label' => 'Shown' . $key], $visible($icon, 1), $visible($arrow, 3), $visible($distance, 3), $jump('Next' . $key)];
+    for ($marker = 0; $marker < $markerSlots; $marker++) {
+        $icon = 'SSRadarMarker' . $marker; $arrow = 'SSRadarMarkerArrow' . $marker; $distance = 'SSRadarMarkerDistance' . $marker;
+        $markers = [...$markers,
+            // Each slot takes the next MapMarker ping; other ping types are skipped.
+            ['label' => 'Find' . $marker], $unless($math('Less_IntInt', $l('Index'), $l('Count')), 'Hide' . $marker),
+            $array('Array_Get', $pings(), $l('Index'), $l('Ping')), $let('Index', $math('Add_IntInt', $l('Index'), $i(1))),
+            $unless($math('EqualEqual_ByteByte', $member('Ping', 'LocationPingInfo', 'PingType'), FilterExpr('ByteConst', ['Value' => 0])), 'Find' . $marker),
+            $let('MarkerLoc', $member('Ping', 'LocationPingInfo', 'Loc')),
+            ...$place((string)$marker, $icon, $arrow, $distance),
             ['label' => 'Hide' . $marker], $visible($icon, 1), $visible($arrow, 1), $visible($distance, 1),
             ['label' => 'Next' . $marker]];
     }
