@@ -404,7 +404,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $bool = static fn(bool $value): object => FilterExpr($value ? 'True' : 'False');
     $b->scalar('Int', 'SSRadarSelectedMask', 0);
     foreach (['SSRadarIncludeSites' => true, 'SSRadarEnabled' => true, 'SSRadarDirty' => true, 'SSRadarScanActive' => false,
-        'SSRadarProgressAvailable' => false, 'SSRadarMapProgressDirty' => true, 'SSRadarMapOpen' => false] as $n => $v) { $b->scalar('Bool', $n, $v ? 1 : 0); }
+        'SSRadarProgressAvailable' => false, 'SSRadarMapProgressDirty' => true] as $n => $v) { $b->scalar('Bool', $n, $v ? 1 : 0); }
     foreach (range(1, 5) as $relic) { $b->scalar('Bool', 'SSRadarPentadFound' . $relic, 0); }
     $b->scalar('Bool', 'SSRadarAvailabilityReady', 0);
     $b->objectField('SSRadarAvailabilitySource', $b->native['PuzzleDatabase']);
@@ -446,6 +446,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $b->scalar('Bool', 'SSRadarHideDone', 0);
     $b->scalar('Bool', 'SSRadarSavePending', 0);
     $b->scalar('Float', 'SSRadarSaveAt', 0);
+    $b->scalar('Float', 'SSRadarMapRefreshElapsed', 0);
     // Rebinding reports the action that gave up its key (-1: none); load/save report their outcome.
     $b->scalar('Int', 'SSRadarRebindSwap', -1);
     $b->scalar('Bool', 'SSRadarSettingsLoaded', 0);
@@ -501,7 +502,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $b->child('TextBlock', 'SSRadarMarkerDistance' . $marker, [OverlayText('Text', ''), $font(10), FilterEnum('Justification', 'ETextJustify', 'Center'),
             FilterStruct('ColorAndOpacity', 'SlateColor', [$linear('SpecifiedColor', 0.75, 0.94, 0.97, 1)]), FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed')], 108, 108, 52, 16);
     }
-    foreach (['SSRadarSetSelection', 'SSRadarSetView', 'SSRadarApplyView', 'SSRadarChangeZoom', 'SSRadarCycleSize', 'SSRadarToggleEnabled', 'SSRadarIsSolved', 'SSRadarAcknowledgeMapProgress', 'SSRadarSetMapWidget',
+    foreach (['SSRadarSetSelection', 'SSRadarSetView', 'SSRadarApplyView', 'SSRadarChangeZoom', 'SSRadarCycleSize', 'SSRadarToggleEnabled', 'SSRadarIsSolved', 'SSRadarAcknowledgeMapProgress', 'SSRadarSetMapWidget', 'SSRadarMapRefresh',
         'SSRadarRefreshAvailability', 'SSRadarIsPuzzleAvailable', 'SSRadarRefreshSites', 'SSRadarSitePuzzle', 'SSRadarIsSiteLive', 'SSRadarSiteIcon', 'SSRadarRefreshPentadFocus', 'SSRadarIsPentadRelicVisible', 'SSRadarMatchesPentadFocus', 'SSRadarHandleShortcut', ...array_values($inputCallbacks),
         'SSRadarLoadSettings', 'SSRadarSaveSettings', 'SSRadarRequestSave', 'SSRadarRegisterKeys', 'SSRadarRebind', 'SSRadarResetKeys', 'SSRadarSetHideDone', 'SSRadarApplyIcon', 'SSRadarStartScan', 'SSRadarScan', 'SSRadarIsPointShown', 'SSRadarPruneDisplay', 'SSRadarRender', 'SSRadarRenderMarkers', 'SSRadarInitMaze', 'SSRadarRefreshMaze', 'SSRadarRenderMaze', 'SSRadarUpdate', 'SSRadarTick', 'OnInitialized', 'Construct', 'Destruct'] as $fn) { $b->reserve($fn); }
     $specialCompletion = AddRadarSpecialCompletion($b, $index['specialCompletions'] ?? []);
@@ -1045,15 +1046,28 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $type = ['Controller' => 'PlayerController', 'State' => 'SophiaPlayerState', 'Social' => 'SocialSystemComponent'][$property->Name] ?? null;
         if ($type !== null) { $property->PropertyClass = $b->native[$type]; }
     }
+    // The open map's own tick drives the background refreshes. This widget's timer can't: it
+    // doesn't advance them under the map, so with the compass switched off no random-spot pass
+    // ever finished and those daily puzzles had no pins and counted as none left.
+    $fn = $b->functions['SSRadarMapRefresh'];
+    $p = static fn(string $n): object => FilterVariable($fn, $n);
+    $b->define('SSRadarMapRefresh', ['DeltaSeconds' => 'Float'], [], [
+        // Until a first full pass is in, catch up every frame so the pins don't wait on it.
+        $unless($math('Not_PreBool', $state('SSRadarSitesReady')), 'Paced'), $localCall('SSRadarRefreshSites'),
+        ['label' => 'Paced'], $set('SSRadarMapRefreshElapsed', $math('Add_FloatFloat', $state('SSRadarMapRefreshElapsed'), $p('DeltaSeconds'))),
+        // Then at the compass's own pace.
+        $unless($math('GreaterEqual_FloatFloat', $state('SSRadarMapRefreshElapsed'), $f(0.1)), 'Done'),
+        $set('SSRadarMapRefreshElapsed', $f(0)),
+        $localCall('SSRadarRefreshPentadFocus'), $localCall('SSRadarRefreshAvailability'), $localCall('SSRadarRefreshSites'),
+        ['label' => 'Done']]);
     $fn = $b->functions['SSRadarUpdate'];
     $p = static fn(string $n): object => FilterVariable($fn, $n);
     $let = static fn(string $n, object $e): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $p($n), 'Expression' => $e]);
     $distanceSquared = static fn(object $x, object $y): object => $math('Add_FloatFloat', $math('Multiply_FloatFloat', $x, $x), $math('Multiply_FloatFloat', $y, $y));
     $update = [$set('SSRadarVisitedLastUpdate', $i(0)),
-        // Background refreshes serve the visible compass and the open map only.
-        $unless($math('BooleanOR', $math('BooleanAND', $state('SSRadarEnabled'), $math('Not_PreBool', $p('MenuHidden'))), $state('SSRadarMapOpen')), 'Refreshed'),
-        $localCall('SSRadarRefreshPentadFocus'), $localCall('SSRadarRefreshAvailability'), $localCall('SSRadarRefreshSites'), ['label' => 'Refreshed'],
+        // Background refreshes serve the visible compass here; the open map runs its own (SSRadarMapRefresh).
         $unless($math('BooleanAND', $state('SSRadarEnabled'), $math('Not_PreBool', $p('MenuHidden'))), 'Hidden'),
+        $localCall('SSRadarRefreshPentadFocus'), $localCall('SSRadarRefreshAvailability'), $localCall('SSRadarRefreshSites'),
         FilterExpr('LetBool', ['VariableExpression' => $p('Teleported'), 'AssignmentExpression' => $math('Greater_FloatFloat', $distanceSquared($math('Subtract_FloatFloat', $p('PlayerX'), $state('SSRadarPlayerX')), $math('Subtract_FloatFloat', $p('PlayerY'), $state('SSRadarPlayerY'))), $f(25000000))]),
         $set('SSRadarPlayerX', $p('PlayerX')), $set('SSRadarPlayerY', $p('PlayerY')), $set('SSRadarPlayerZ', $p('PlayerZ')), $set('SSRadarYaw', $p('HeadingYaw')),
         // Inside a Crystal Labyrinth the radar fits and draws its current floor.
@@ -1206,7 +1220,6 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $setBool('SSRadarDirty', $bool(true)), $setBool('SSRadarScanActive', $bool(false)),
         ['label' => 'SamePlayer'], $set('SSRadarProgressPlayer', $l('Player')),
         FilterExpr('LetBool', ['VariableExpression' => $l('MapVisible'), 'AssignmentExpression' => $b->method($l('Player'), 'SophiaCharacter', 'IsMapMenuVisible', [], FilterPointer($fn, 'MapVisible'))]),
-        $setBool('SSRadarMapOpen', $l('MapVisible')),
         $unless($math('Not_PreBool', $l('MapVisible')), 'MapOpen'), $setBool('SSRadarMapProgressDirty', $bool(true)),
         $unless($b->call('KismetSystemLibrary', 'IsValid', [$state('SSRadarMapWidget')]), 'MapOpen'),
         RadarContext($state('SSRadarMapWidget'), FilterExpr('VirtualFunction', ['VirtualFunctionName' => 'SSOverlayDropPins', 'Parameters' => []])),

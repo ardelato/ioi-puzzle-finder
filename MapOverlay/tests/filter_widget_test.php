@@ -119,6 +119,7 @@ try {
         'A pin with no free emitter must create one on the host.');
     CheckFilter(str_contains($dropPins, '"StackNode":' . $importIndex('K2_DestroyComponent') . ','), 'Closing the map must destroy the pin emitters.');
     CheckFilter(str_contains(json_encode($exports['Tick']->ScriptBytecode, JSON_THROW_ON_ERROR), '"VirtualFunctionName":"SSRadarSetMapWidget"'), 'The map must give itself to the compass, which reports the map closing.');
+    CheckFilter(str_contains(json_encode($exports['Tick']->ScriptBytecode, JSON_THROW_ON_ERROR), '"VirtualFunctionName":"SSRadarMapRefresh"'), 'The open map must refresh daily puzzles itself: the compass does not while it is off or under the map.');
     $pins = $details->pins;
     $mapDefaults = array_column($exports['Default__WBP_LargeMap_C']->Data, null, 'Name');
     CheckFilter($pins->count > 0 && count($mapDefaults['SSOverlayPinX']->Value) === $pins->count && count($mapDefaults['SSOverlayPinLabel']->Value) === $pins->count

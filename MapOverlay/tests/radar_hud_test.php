@@ -302,6 +302,9 @@ $importNames = array_map(static fn(object $import): string => $import->ObjectNam
 CheckRadarHud(in_array('SophiaGameState', $importNames, true) && in_array('SandboxZone', $importNames, true) && in_array('GetGameState', $importNames, true) && in_array('K2_GetActorLocation', $importNames, true), 'Refresh needs SophiaGameState, SandboxZone, GetGameState and K2_GetActorLocation imports.');
 CheckRadarHud($calls('SSRadarUpdate', 'SSRadarRefreshSites') && $calls('SSRadarScan', 'SSRadarSitePuzzle') && $calls('SSRadarIsPointShown', 'SSRadarSitePuzzle') && $calls('SSRadarIsSiteLive', 'SSRadarIsSolved'),
     'Update must refresh sites; scan and the shown-pin check must ask SSRadarSitePuzzle; the map query must hide solved puzzles.');
+// With the compass switched off its update refreshes nothing, so the open map must drive every refresh itself.
+CheckRadarHud($calls('SSRadarMapRefresh', 'SSRadarRefreshSites') && $calls('SSRadarMapRefresh', 'SSRadarRefreshAvailability') && $calls('SSRadarMapRefresh', 'SSRadarRefreshPentadFocus'),
+    'The map refresh must refresh sites, daily availability and Pentad focus without the compass.');
 // Shown pins survive a new search: update prunes them through the same check render draws with.
 CheckRadarHud($calls('SSRadarRender', 'SSRadarIsPointShown') && $calls('SSRadarPruneDisplay', 'SSRadarIsPointShown') && $calls('SSRadarUpdate', 'SSRadarPruneDisplay')
     && $calls('SSRadarIsPointShown', 'SSRadarIsSolved') && $calls('SSRadarIsPointShown', 'SSRadarIsPuzzleAvailable') && $calls('SSRadarIsPointShown', 'SSRadarMatchesPentadFocus'),

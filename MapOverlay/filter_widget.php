@@ -1493,7 +1493,9 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'CountsStepped', 'BooleanExpression' => FilterCall($native['IsValid'], [FilterVariable($classIndex, 'SSOverlayRadarState', true)])]),
         FilterRadarMethod($classIndex, 'SSRadarCountStep'),
         // The compass sees the map close and tells this widget to destroy its pin emitters.
-        FilterRadarMethod($classIndex, 'SSRadarSetMapWidget', [FilterExpr('Self')]), ['label' => 'CountsStepped'],
+        FilterRadarMethod($classIndex, 'SSRadarSetMapWidget', [FilterExpr('Self')]),
+        // The compass's own timer doesn't refresh daily puzzles under the map; this tick does.
+        FilterRadarMethod($classIndex, 'SSRadarMapRefresh', [FilterVariable($tickIndex, 'InDeltaTime')]), ['label' => 'CountsStepped'],
         FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Interval', 'BooleanExpression' => FilterCall($native['IsValid'], [FilterVariable($classIndex, 'SSOverlayRadarState', true)])]),
         FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Interval', 'BooleanExpression' => FilterContext(FilterVariable($classIndex, 'SSOverlayRadarState', true), FilterVariable($native['RadarClass'], 'SSRadarMapProgressDirty', true), FilterPointer($native['RadarClass'], 'SSRadarMapProgressDirty'))]),
         FilterCall($refreshIndex, [], 'LocalFinalFunction'),
