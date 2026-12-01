@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- With the compass switched off, daily puzzles at random spots (Logic Grid,
+  Match Three, Phasic Dial and the like) show on the map and count in the
+  Puzzles tab again. They only appeared while the compass was on; with it
+  off those types had no pins and read as none left.
+
 ## 0.3.2 (2026-12-01)
 
 - The compass stays up while the experience and mastery bar shows after a
