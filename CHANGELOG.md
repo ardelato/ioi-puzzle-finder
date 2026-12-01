@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 (2026-11-30)
 
 - The Puzzles tab's search box now hides ticked types that don't match too,
   instead of keeping every ticked type listed whatever you type. A type the
