@@ -1216,7 +1216,8 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $localCall('SSRadarUpdate', [$component('PlayerPosition', 'Vector', 'X'), $component('PlayerPosition', 'Vector', 'Y'), $component('PlayerPosition', 'Vector', 'Z'), $component('PlayerRotation', 'Rotator', 'Yaw'),
             $math('BooleanOR',
                 $math('BooleanOR', $l('MapVisible'), $b->method($l('Player'), 'SophiaCharacter', 'IsPauseMenuVisible', [], FilterPointer($fn, 'MenuResult'))),
-                $math('BooleanOR', $b->method($l('Player'), 'SophiaCharacter', 'IsInPuzzleMode', [], FilterPointer($fn, 'MenuResult')), $b->method($l('Player'), 'SophiaCharacter', 'AreOtherInputWidgetsVisible', [FilterExpr('ObjectConst', ['Value' => 0])], FilterPointer($fn, 'MenuResult')))), $f(0.1)]),
+                // Not AreOtherInputWidgetsVisible: the XP bar after a solve counts as one, and the compass stays up through it.
+                $b->method($l('Player'), 'SophiaCharacter', 'IsInPuzzleMode', [], FilterPointer($fn, 'MenuResult'))), $f(0.1)]),
         $jump('Done'), ['label' => 'Invalid'], $set('SSRadarProgressPlayer', FilterExpr('ObjectConst', ['Value' => 0])), $setBool('SSRadarProgressAvailable', $bool(false)), $localCall('SSRadarRefreshPentadFocus'), $visible('SSRadarCanvas', 1), ['label' => 'Done']];
     $b->define('SSRadarTick', [], ['Player' => 'Object', 'PlayerPosition' => 'Struct', 'PlayerRotation' => 'Struct', 'MapVisible' => 'Bool', 'MenuResult' => 'Bool'], $tick);
     foreach (['OnInitialized', 'Construct'] as $event) {
