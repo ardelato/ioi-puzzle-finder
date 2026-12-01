@@ -626,6 +626,43 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         throw new RuntimeException('Expected the map legend list inside the Legend_Panel canvas.');
     }
     $items = $offsetsOf($asset->Exports[$slotOf($legendItems) - 1]);
+    // The Legend gains a line for the return beacon's pin: a copy of the custom map marker's
+    // line with the beacon's icon and name, placed under the Great Pearl's line.
+    $legendSlots = null;
+    foreach ($legendItems->Data as $field) { if ($field->Name === 'Slots') { $legendSlots = $field; } }
+    $markerRow = null;
+    $pearlAt = null;
+    foreach ($legendSlots->Value ?? [] as $at => $slotRef) {
+        $content = null;
+        foreach ($asset->Exports[$slotRef->Value - 1]->Data as $field) { if ($field->Name === 'Content') { $content = $field->Value; } }
+        if (!is_int($content) || $content <= 0) { continue; }
+        foreach ($asset->Exports[$content - 1]->Data as $field) {
+            if ($field->Name === 'IconTexture' && is_int($field->Value) && $field->Value < 0 && $asset->Imports[-1 - $field->Value]->ObjectName === 'MapMarker') { $markerRow = [$slotRef->Value, $content]; }
+            if ($field->Name === 'IconName' && str_contains(strtoupper((string)($field->CultureInvariantString ?? '')), 'PEARL')) { $pearlAt = $at; }
+        }
+    }
+    if ($legendSlots === null || $markerRow === null) { throw new RuntimeException('Expected the custom map marker line in the map legend.'); }
+    $beaconTexturePackage = OverlayImport($asset, '/Game/ASophia/UI/HUD/Markers/Textures/' . OVERLAY_BEACON_ICON, 0, '/Script/CoreUObject', 'Package');
+    $beaconTexture = OverlayImport($asset, OVERLAY_BEACON_ICON, $beaconTexturePackage, '/Script/Engine', 'Texture2D');
+    $beaconSlotIndex = count($asset->Exports) + 1;
+    $beaconRowIndex = $beaconSlotIndex + 1;
+    $beaconSlot = unserialize(serialize($asset->Exports[$markerRow[0] - 1]));
+    $beaconRow = unserialize(serialize($asset->Exports[$markerRow[1] - 1]));
+    $beaconSlot->{'$index'} = $beaconSlotIndex;
+    $beaconSlot->ObjectName = 'SSOverlayLegendBeaconSlot';
+    $beaconRow->{'$index'} = $beaconRowIndex;
+    $beaconRow->ObjectName = 'SSOverlayLegendBeacon';
+    foreach ($beaconSlot->Data as $field) { if ($field->Name === 'Content') { $field->Value = $beaconRowIndex; } }
+    $beaconSlot->CreateBeforeSerializationDependencies = [$beaconRowIndex];
+    foreach ($beaconRow->Data as $field) {
+        if ($field->Name === 'Slot') { $field->Value = $beaconSlotIndex; }
+        if ($field->Name === 'IconTexture') { $field->Value = $beaconTexture; }
+        if ($field->Name === 'IconName') { $field->Namespace = ''; $field->Value = 'SSOverlayLegendBeacon'; $field->CultureInvariantString = 'RETURN BEACON (FAST TRAVEL)'; }
+    }
+    $beaconRow->CreateBeforeSerializationDependencies = [$beaconTexture, $beaconSlotIndex];
+    array_push($asset->Exports, $beaconSlot, $beaconRow);
+    array_splice($legendSlots->Value, $pearlAt === null ? count($legendSlots->Value) : $pearlAt + 1, 0, [OverlayProperty('Object', '0', $beaconSlotIndex)]);
+    $legendItems->CreateBeforeSerializationDependencies[] = $beaconSlotIndex;
     $backgroundSlot = $asset->Exports[$slotOf($asset->Exports[$byName['Border_76'] - 1]) - 1];
     if ($backgroundSlot->OuterIndex !== $legendIndex) { throw new RuntimeException('Expected the legend background inside Legend_Panel.'); }
     $tabHeight = 34.0;
@@ -1576,7 +1613,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         'pins' => ['count' => count($pinData['x']), 'groups' => count($pinData['groupStart']) - 1, 'zonesPerType' => OVERLAY_PIN_ZONES, 'members' => count($pinData['members']),
             'visibilityFunction' => 'SSOverlayPinVisible', 'setFunction' => 'SSOverlaySetPin', 'hideFunction' => 'SSOverlayHidePins', 'dropFunction' => 'SSOverlayDropPins', 'hostTag' => OVERLAY_PIN_HOST],
         'returnBeacon' => ['function' => 'SSOverlayBeacon', 'actorClass' => 'PersonalTeleportEgg', 'travelPointClass' => '/Game/ASophia/GameObjects/Core/BP_Core.BP_Core_C',
-            'icon' => OVERLAY_BEACON_ICON, 'name' => OVERLAY_BEACON_NAME, 'runtimeVerified' => true],
+            'icon' => OVERLAY_BEACON_ICON, 'name' => OVERLAY_BEACON_NAME, 'legendRow' => 'SSOverlayLegendBeacon', 'runtimeVerified' => true],
         'pentadFocusField' => 'SSRadarFocusPuzzleId', 'pentadFocusRefreshFunction' => 'SSRadarRefreshPentadFocus', 'pentadVisibilityQuery' => 'SSRadarIsPentadRelicVisible',
         'hubAvailabilityQuery' => 'SSRadarIsPuzzleAvailable', 'hubAvailabilityRefreshFunction' => 'SSRadarRefreshAvailability',
         'liveProgressFunction' => 'SSOverlayRefreshProgress', 'liveProgressBudget' => 64, 'liveProgressIntervalSeconds' => 0.25, 'liveProgressQuery' => 'SSRadarIsSolved',

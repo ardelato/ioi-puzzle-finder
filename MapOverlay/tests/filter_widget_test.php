@@ -96,6 +96,8 @@ try {
     // A marker that goes away while the map is open crashes the game.
     CheckFilter(!in_array('K2_DestroyActor', $callsIn($generatedExports['SSOverlayBeacon']->ScriptBytecode), true)
         && in_array('K2_DestroyActor', $callsIn($generatedExports['SSOverlayDropPins']->ScriptBytecode), true), 'The travel point may only be destroyed once the map has closed.');
+    $legendBeacon = array_column($generatedExports['SSOverlayLegendBeacon']->Data ?? [], null, 'Name');
+    CheckFilter(($legendBeacon['IconName']->CultureInvariantString ?? '') === 'RETURN BEACON (FAST TRAVEL)' && $generated->Imports[-1 - $legendBeacon['IconTexture']->Value]->ObjectName === 'SSBeacon0', 'The Legend must name the return beacon pin.');
     CheckFilter($details->liveProgressFunction === 'SSOverlayRefreshProgress' && $details->liveProgressBudget === 64 && $details->liveProgressIntervalSeconds === 0.25, 'Live map progress must use bounded selected-type checks.');
     CheckFilter($details->initializationFunction === 'OnInitialized' && in_array('OnInitialized', $details->functionNames, true), 'Fresh widgets must reconcile marker visibility with their displayed defaults.');
     CheckFilter($details->selectionMode === 'any-or-none' && $details->selectionMask === 'SSRadarSelectedMask' && $details->buttonNames === ['SSOverlayButtonNone', 'SSOverlayRadarRange0', 'SSOverlayRadarRange1', 'SSOverlayRadarRange2', 'SSOverlayRadarRange3', 'SSOverlayRadarSize0', 'SSOverlayRadarSize1', 'SSOverlayRadarSize2', 'SSOverlayKeysReset'] && !in_array('SSOverlayTypesAll', $details->functionNames, true), 'Selector must provide multi-type selection, clearing and radar view controls.');
