@@ -179,8 +179,18 @@ $eachCall($markerFunction->ScriptBytecode, static function (string $name, object
             && $up->Parameters[0]->Variable->New->Path === ['UnitY'] && $up->Parameters[1]->Value === -1.0, 'The rim arrow angle must be DegAtan2(UnitX, -UnitY).');
     }
 });
-CheckRadarHud(($markerCalls['EqualEqual_ByteByte'] ?? 0) === 8 && ($markerCalls['Array_Get'] ?? 0) === 8 && ($markerCalls['SetRenderTransformAngle'] ?? 0) === 8 && ($markerCalls['DegAtan2'] ?? 0) === 8,
+// Eight marker slots plus the return beacon, which is found as an actor rather than a ping.
+CheckRadarHud(($markerCalls['EqualEqual_ByteByte'] ?? 0) === 8 && ($markerCalls['Array_Get'] ?? 0) === 9 && ($markerCalls['SetRenderTransformAngle'] ?? 0) === 9 && ($markerCalls['DegAtan2'] ?? 0) === 9,
     'Every marker slot must filter by ping type and point its rim arrow.');
+// The return beacon: the player's PersonalTeleportEgg actor, drawn with its map pin's icon.
+CheckRadarHud($outerName($importNamed('PersonalTeleportEgg', 'Class')) === '/Script/IslandsofInsight' && ($markerCalls['GetAllActorsOfClass'] ?? 0) === 1 && ($markerCalls['K2_GetActorLocation'] ?? 0) === 1,
+    'The return beacon must be found as the game\'s PersonalTeleportEgg actor.');
+CheckRadarHud($outerName($importNamed('SSBeacon0', 'Texture2D')) === '/Game/ASophia/UI/HUD/Markers/Textures/SSBeacon0', 'The beacon must wear its map pin\'s icon on the compass.');
+foreach (['SSRadarBeacon', 'SSRadarBeaconArrow', 'SSRadarBeaconDistance'] as $name) {
+    $widget = $radarExports[$name] ?? null;
+    CheckRadarHud($widget !== null && isset($radarFields[$name]) && array_column($widget->Data, 'Value', 'Name')['Visibility'] === 'ESlateVisibility::Collapsed', "{$name} must exist and start collapsed.");
+    CheckRadarHud($exportIndex($name) > $exportIndex('SSRadarMarkerDistance7'), 'The beacon must draw above the map markers.');
+}
 $updateCode = $radarExports['SSRadarUpdate']->ScriptBytecode;
 $renderMarkers = $exportIndex('SSRadarRenderMarkers');
 CheckRadarHud(count(array_filter($updateCode, static fn(object $e): bool => ($e->StackNode ?? null) === $renderMarkers)) === 1, 'Every visible update must render the map markers once.');

@@ -387,7 +387,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     foreach (['SophiaGameplayStatics', 'PuzzleDatabase', 'PuzzleData'] as $nativeClass) { $b->native[$nativeClass] = OverlayImport($b->asset, $nativeClass, $b->native['IslandsofInsight'], '/Script/CoreUObject', 'Class'); }
     foreach (['GameModeBase', 'KismetStringLibrary', 'Controller'] as $nativeClass) { $b->native[$nativeClass] = OverlayImport($b->asset, $nativeClass, $b->native['Engine'], '/Script/CoreUObject', 'Class'); }
     // Custom map markers are the local player's MapMarker location pings.
-    foreach (['SophiaPlayerState', 'SocialSystemComponent'] as $nativeClass) { $b->native[$nativeClass] = OverlayImport($b->asset, $nativeClass, $b->native['IslandsofInsight'], '/Script/CoreUObject', 'Class'); }
+    foreach (['SophiaPlayerState', 'SocialSystemComponent', 'PersonalTeleportEgg'] as $nativeClass) { $b->native[$nativeClass] = OverlayImport($b->asset, $nativeClass, $b->native['IslandsofInsight'], '/Script/CoreUObject', 'Class'); }
     $b->native['LocationPingInfo'] = OverlayImport($b->asset, 'LocationPingInfo', $b->native['IslandsofInsight'], '/Script/CoreUObject', 'ScriptStruct');
     $markerSlots = 8;
     $f = static fn(float $n): object => FilterExpr('FloatConst', ['Value' => $n]);
@@ -502,6 +502,13 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $b->child('TextBlock', 'SSRadarMarkerDistance' . $marker, [OverlayText('Text', ''), $font(10), FilterEnum('Justification', 'ETextJustify', 'Center'),
             FilterStruct('ColorAndOpacity', 'SlateColor', [$linear('SpecifiedColor', 0.75, 0.94, 0.97, 1)]), FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed')], 108, 108, 52, 16);
     }
+    // The return beacon wears its map pin: in range at its spot, beyond it an orange rim arrow and distance.
+    $b->child('Image', 'SSRadarBeacon', [FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed'), $brush($texture(OVERLAY_BEACON_ICON))], 108, 108, 22, 22);
+    $b->child('Image', 'SSRadarBeaconArrow', [FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed'), $brush($texture('SSRadHead')), $linear('ColorAndOpacity', 1.0, 0.59, 0.16, 1)], 108, 108, 14, 14);
+    $b->child('TextBlock', 'SSRadarBeaconDistance', [OverlayText('Text', ''), $font(10), FilterEnum('Justification', 'ETextJustify', 'Center'),
+        FilterStruct('ColorAndOpacity', 'SlateColor', [$linear('SpecifiedColor', 1.0, 0.76, 0.5, 1)]), FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed')], 108, 108, 52, 16);
+    $b->arrayField('Object', 'SSRadarBeaconEggs', []);
+    foreach ($b->class->LoadedProperties as $property) { if ($property->Name === 'SSRadarBeaconEggs') { $property->Inner->PropertyClass = $b->native['Actor']; } }
     foreach (['SSRadarSetSelection', 'SSRadarSetView', 'SSRadarApplyView', 'SSRadarChangeZoom', 'SSRadarCycleSize', 'SSRadarToggleEnabled', 'SSRadarIsSolved', 'SSRadarAcknowledgeMapProgress', 'SSRadarSetMapWidget', 'SSRadarMapRefresh',
         'SSRadarRefreshAvailability', 'SSRadarIsPuzzleAvailable', 'SSRadarRefreshSites', 'SSRadarSitePuzzle', 'SSRadarIsSiteLive', 'SSRadarSiteIcon', 'SSRadarRefreshPentadFocus', 'SSRadarIsPentadRelicVisible', 'SSRadarMatchesPentadFocus', 'SSRadarHandleShortcut', ...array_values($inputCallbacks),
         'SSRadarLoadSettings', 'SSRadarSaveSettings', 'SSRadarRequestSave', 'SSRadarRegisterKeys', 'SSRadarRebind', 'SSRadarResetKeys', 'SSRadarSetHideDone', 'SSRadarApplyIcon', 'SSRadarStartScan', 'SSRadarScan', 'SSRadarIsPointShown', 'SSRadarPruneDisplay', 'SSRadarRender', 'SSRadarRenderMarkers', 'SSRadarInitMaze', 'SSRadarRefreshMaze', 'SSRadarRenderMaze', 'SSRadarUpdate', 'SSRadarTick', 'OnInitialized', 'Construct', 'Destruct'] as $fn) { $b->reserve($fn); }
@@ -1043,7 +1050,18 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
             ['label' => 'Hide' . $marker], $visible($icon, 1), $visible($arrow, 1), $visible($distance, 1),
             ['label' => 'Next' . $marker]];
     }
-    $b->define('SSRadarRenderMarkers', [], ['Controller' => 'Object', 'State' => 'Object', 'Social' => 'Object', 'Ping' => 'Struct', 'MarkerLoc' => 'Struct',
+    // The return beacon is the player's PersonalTeleportEgg actor; there is at most one.
+    $markers = [...$markers,
+        $b->call('GameplayStatics', 'GetAllActorsOfClass', [FilterExpr('Self'), FilterExpr('ObjectConst', ['Value' => $b->native['PersonalTeleportEgg']]), $state('SSRadarBeaconEggs')]),
+        $unless($math('Greater_IntInt', $array('Array_Length', $state('SSRadarBeaconEggs')), $i(0)), 'HideBeacon'),
+        $array('Array_Get', $state('SSRadarBeaconEggs'), $i(0), $l('Egg')),
+        $array('Array_Clear', $state('SSRadarBeaconEggs')),
+        $unless($valid($l('Egg')), 'HideBeacon'),
+        $let('MarkerLoc', $b->method($l('Egg'), 'Actor', 'K2_GetActorLocation', [], FilterPointer($fn, 'MarkerLoc'))),
+        ...$place('Beacon', 'SSRadarBeacon', 'SSRadarBeaconArrow', 'SSRadarBeaconDistance'),
+        ['label' => 'HideBeacon'], $visible('SSRadarBeacon', 1), $visible('SSRadarBeaconArrow', 1), $visible('SSRadarBeaconDistance', 1),
+        ['label' => 'NextBeacon']];
+    $b->define('SSRadarRenderMarkers', [], ['Controller' => 'Object', 'State' => 'Object', 'Social' => 'Object', 'Egg' => 'Object', 'Ping' => 'Struct', 'MarkerLoc' => 'Struct',
         'Count' => 'Int', 'Index' => 'Int', 'Meters' => 'Int', 'Tenths' => 'Int', 'Sin' => 'Float', 'Cos' => 'Float', 'DX' => 'Float', 'DY' => 'Float',
         'RightCm' => 'Float', 'DownCm' => 'Float', 'Distance' => 'Float', 'UnitX' => 'Float', 'UnitY' => 'Float', 'DZ' => 'Float', 'LabelCm' => 'Float'], $markers);
     foreach ($b->asset->Exports[$fn - 1]->LoadedProperties as $property) {
