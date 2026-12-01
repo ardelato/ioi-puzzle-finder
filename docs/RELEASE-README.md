@@ -39,8 +39,9 @@ hover a pin for its name and ID. Use the search box, **Clear** and **Hide
 completed** to manage the list.
 
 Leave **Show puzzle compass** on (Compass tab) and close the map to see the ticked
-types on the compass in the lower-left corner. Your custom map markers always
-appear on it.
+types on the compass in the lower-left corner. Your custom map markers and
+your return beacon always appear on it. On the map, the return beacon is an
+orange marker arrow: hold the mouse on it to fast travel there.
 
 | Default key | Action |
 | --- | --- |

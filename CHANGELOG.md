@@ -6,6 +6,12 @@
   Match Three, Phasic Dial and the like) show on the map and count in the
   Puzzles tab again. They only appeared while the compass was on; with it
   off those types had no pins and read as none left.
+- Your return beacon now shows on the map and the compass. On the map it's
+  an orange marker arrow where the beacon stands; hold the mouse on it to
+  fast travel there, as with a Great Pearl, instead of finding its beam in
+  the sky. On the compass it shows like your custom map markers: at its
+  spot in range, farther away as an orange arrow on the rim with its
+  distance. The Legend tab names the new pin.
 
 ## 0.3.2 (2026-12-01)
 
