@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.2 (2026-12-01)
 
 - The compass stays up while the experience and mastery bar shows after a
   solve, instead of blinking out until the bar leaves. It still hides
