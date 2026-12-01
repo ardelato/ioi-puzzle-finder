@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2 (2026-12-01)
+
+- The compass stays up while the experience and mastery bar shows after a
+  solve, instead of blinking out until the bar leaves. It still hides
+  under the map, the pause menu and puzzle input.
+
 ## 0.3.1 (2026-11-30)
 
 - The Puzzles tab's search box now hides ticked types that don't match too,
