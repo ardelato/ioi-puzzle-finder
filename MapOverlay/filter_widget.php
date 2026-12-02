@@ -839,12 +839,6 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $checkOff = $hudTexture('SSCheckNo');
     $checkOn = $hudTexture('SSCheckOn');
     $checkBrush = static fn(string $name, int $texture): object => FilterStruct($name, 'SlateBrush', [FilterVector('ImageSize', 18, 18), OverlayProperty('Object', 'ResourceObject', $texture)]);
-    // A category's tick has a third look for "some of its types".
-    $checkHalf = $hudTexture('SSCheckHf');
-    $categoryStyle = static fn(): object => FilterStruct('WidgetStyle', 'CheckBoxStyle', [
-        $checkBrush('UncheckedImage', $checkOff), $checkBrush('UncheckedHoveredImage', $checkOff), $checkBrush('UncheckedPressedImage', $checkOn),
-        $checkBrush('CheckedImage', $checkOn), $checkBrush('CheckedHoveredImage', $checkOn), $checkBrush('CheckedPressedImage', $checkOff),
-        $checkBrush('UndeterminedImage', $checkHalf), $checkBrush('UndeterminedHoveredImage', $checkHalf), $checkBrush('UndeterminedPressedImage', $checkOn)]);
     $arrowBrush = static fn(string $texture): object => FilterStruct('Brush', 'SlateBrush', [FilterVector('ImageSize', 12, 12), OverlayProperty('Object', 'ResourceObject', $hudTexture($texture))]);
     $toggleOff = $hudTexture('SSToggle0');
     $toggleOn = $hudTexture('SSToggle1');
@@ -855,6 +849,10 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $checkStyle = static fn(): object => FilterStruct('WidgetStyle', 'CheckBoxStyle', [
         $checkBrush('UncheckedImage', $checkOff), $checkBrush('UncheckedHoveredImage', $checkOff), $checkBrush('UncheckedPressedImage', $checkOn),
         $checkBrush('CheckedImage', $checkOn), $checkBrush('CheckedHoveredImage', $checkOn), $checkBrush('CheckedPressedImage', $checkOff)]);
+    // A category's tick has a third look for "some of its types".
+    $checkHalf = $hudTexture('SSCheckHf');
+    $categoryStyle = static fn(): object => FilterStruct('WidgetStyle', 'CheckBoxStyle', [...$checkStyle()->Value,
+        $checkBrush('UndeterminedImage', $checkHalf), $checkBrush('UndeterminedHoveredImage', $checkHalf), $checkBrush('UndeterminedPressedImage', $checkOn)]);
     $voidPointer = FilterVoidPointer();
     $show = static fn(string $name, int $visibility): object => FilterContext(FilterVariable($classIndex, $name, true), FilterCall($native['SetVisibility'], [FilterExpr('ByteConst', ['Value' => $visibility])], 'FinalFunction'), $voidPointer);
     $bindEvent = static function (string $component, string $delegate, string $function) use ($delegateBindings): void {
@@ -995,7 +993,8 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $bindClick('SSOverlayTab' . $tab, 'SSOverlayShowTab' . $tab);
     }
 
-    // A row of children, the ones marked true taking the spare width (so what follows sits at the end).
+    // A row of [child, fill, left padding?] entries, the ones marked true taking the spare width
+    // (so what follows sits at the end).
     $lineBox = static function (string $name, array $children) use ($asset, $appendWidget, $treeIndex, $margin): int {
         $box = $appendWidget('HorizontalBox', $name, $treeIndex);
         $slots = [];
@@ -1213,7 +1212,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $tickAllIndex = $setShownTypes('SSOverlayTickTypes', true);
     $changedGuard = static fn(): array => [FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Change', 'BooleanExpression' => FilterVariable($classIndex, 'SSOverlayBatch', true)]),
         FilterExpr('Return', ['ReturnExpression' => FilterExpr('Nothing')]), ['label' => 'Change'], FilterCall($syncRadarIndex, [], 'LocalFinalFunction')];
-    $addCategoryRow = static function (string $key) use ($asset, $class, $default, $classIndex, $treeIndex, $categories, $appendWidget, $variable, $text, $color, $margin, $lineBox, $addRow, $arrowBrush, $categoryStyle,
+    $addCategoryRow = static function (string $key) use ($asset, $class, $default, $treeIndex, $categories, $appendWidget, $variable, $text, $color, $margin, $lineBox, $addRow, $arrowBrush, $categoryStyle,
         $boolTemplate, $addFunction, $changedGuard, $typeState, $syncChecksIndex, $refreshIndex, $delegateBindings, &$checkboxes): void {
         $name = 'SSOverlayCat_' . $key;
         $arrow = $appendWidget('Button', $name . '_Arrow', $treeIndex, [OverlayProperty('Bool', 'bIsVariable', 1), $color('BackgroundColor', 0, 0, 0, 0)]);
