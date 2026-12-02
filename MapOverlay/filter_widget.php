@@ -261,8 +261,10 @@ function FilterRadarPublishCode(int $owner, int $function, array $native, array 
         FilterExpr('LetBool', ['VariableExpression' => $local('RadarIncludeSites'), 'AssignmentExpression' => FilterVariable($owner, 'SSOverlaySource_spawn', true)]),
         FilterExpr('LetBool', ['VariableExpression' => $local('RadarEnabled'), 'AssignmentExpression' => FilterVariable($owner, 'SSOverlayRadarEnabled', true)]),
         FilterExpr('LetBool', ['VariableExpression' => $local('RadarHideDone'), 'AssignmentExpression' => FilterVariable($owner, 'SSOverlayView_hideDone', true)]),
+        FilterExpr('LetBool', ['VariableExpression' => $local('RadarHideLandmarks'), 'AssignmentExpression' => FilterVariable($owner, 'SSOverlayView_hideLandmarks', true)]),
         $assign('RadarZoomIndex', 'SSOverlayRadarZoomIndex'), $assign('RadarSizeIndex', 'SSOverlayRadarSizeIndex'),
         FilterRadarMethod($owner, 'SSRadarSetHideDone', [$local('RadarHideDone')]),
+        FilterRadarMethod($owner, 'SSRadarSetHideLandmarks', [$local('RadarHideLandmarks')]),
         FilterRadarMethod($owner, 'SSRadarSetView', [$local('RadarZoomIndex'), $local('RadarSizeIndex')]),
         FilterRadarMethod($owner, 'SSRadarSetSelection', [$local('RadarSelectedMask'), $local('RadarIncludeSites'), $local('RadarEnabled')]),
         ['label' => 'Done'], ...FilterReturn(),
@@ -473,6 +475,8 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     }
     $filters[] = ['key' => 'hideDone', 'group' => 'view', 'label' => 'Hide completed', 'default' => false,
         'state' => 'SSOverlayView_hideDone', 'tag' => 'SaveStats.View.hideDone'];
+    $filters[] = ['key' => 'hideLandmarks', 'group' => 'view', 'label' => 'Hide landmarks', 'default' => false,
+        'state' => 'SSOverlayView_hideLandmarks', 'tag' => 'SaveStats.View.hideLandmarks'];
     $filters[] = ['key' => 'enabled', 'group' => 'radar', 'label' => 'Show puzzle compass', 'default' => true,
         'state' => 'SSOverlayRadarEnabled', 'tag' => 'SaveStats.RadarEnabled'];
     foreach ($catalog as $ptype => $type) {
@@ -541,7 +545,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $asset->Exports[] = FilterFunction($functionTemplate, $syncRadarIndex, $classIndex, 'SSOverlaySyncRadarView', [$syncReference, FilterField($boolTemplate, 'CheckValue')], FilterRadarSyncCode($classIndex, $syncRadarIndex, $native));
     $asset->Exports[] = FilterFunction($functionTemplate, $publishRadarIndex, $classIndex, 'SSOverlayPublishRadar', [
         FilterField($intTemplate, 'RadarSelectedMask'), FilterField($boolTemplate, 'RadarIncludeSites'), FilterField($boolTemplate, 'RadarEnabled'),
-        FilterField($intTemplate, 'RadarZoomIndex'), FilterField($intTemplate, 'RadarSizeIndex'), FilterField($boolTemplate, 'RadarHideDone'),
+        FilterField($intTemplate, 'RadarZoomIndex'), FilterField($intTemplate, 'RadarSizeIndex'), FilterField($boolTemplate, 'RadarHideDone'), FilterField($boolTemplate, 'RadarHideLandmarks'),
     ], FilterRadarPublishCode($classIndex, $publishRadarIndex, $native, $typeFilters));
     foreach (['SSOverlaySyncRadarView' => $syncRadarIndex, 'SSOverlayPublishRadar' => $publishRadarIndex] as $name => $index) {
         $class->FuncMap[] = [$name, $index];
@@ -1128,8 +1132,6 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $keysNote = $text('SSOverlayKeysNote', $keyIdle, 13, [OverlayProperty('Bool', 'bIsVariable', 1)], true, $slateColour(0.91, 0.72, 0.31));
     $variable('SSOverlayKeysNote', 'TextBlock');
     $radarRows[] = $keysNote;
-    $savedNote = static fn(string $name): int => $text($name, 'Saved. Restored next time you play.', 12, [], true, $slateColour(0.56, 0.70, 0.60));
-    $radarRows[] = $savedNote('SSOverlayRadarSaved');
     $setIsChecked = $native['SetIsChecked'];
     $clearIndex = count($asset->Exports) + 1;
     $clearCode = [FilterExpr('LetBool', ['VariableExpression' => FilterVariable($classIndex, 'SSOverlayBatch', true), 'AssignmentExpression' => FilterExpr('True')]),
@@ -1218,7 +1220,6 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             foreach ($radarRows as $radarRow) { $addRadarRow($radarRow); }
         }
     }
-    $addLayoutRow($savedNote('SSOverlayPuzzlesSaved'), 2, 0);
     foreach (['None' => false] as $action => $enabled) {
         $name = 'SSOverlayTypes' . $action;
         $addFunction($name, [], [FilterCall($syncRadarIndex, [], 'LocalFinalFunction'), FilterCall($clearIndex, [], 'LocalFinalFunction'),
@@ -1453,6 +1454,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $setState('SSOverlaySource_spawn', $shared('SSRadarIncludeSites')),
         $setState('SSOverlayRadarEnabled', $shared('SSRadarEnabled')),
         $setState('SSOverlayView_hideDone', $shared('SSRadarHideDone')),
+        $setState('SSOverlayView_hideLandmarks', $shared('SSRadarHideLandmarks')),
         FilterExpr('Jump', ['CodeOffset' => 0, '__target' => 'Apply']),
         // No radar yet: start from the saved settings, so a radar found later receives them, not defaults.
         ['label' => 'Stored'],
@@ -1466,6 +1468,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $setState('SSOverlaySource_spawn', $stored('ShowDaily')),
         $setState('SSOverlayRadarEnabled', $stored('Enabled')),
         $setState('SSOverlayView_hideDone', $stored('HideDone')),
+        $setState('SSOverlayView_hideLandmarks', $stored('HideLandmarks')),
     ];
     foreach (['ZoomIndex' => ['SSOverlayRadarZoomIndex', 3], 'SizeIndex' => ['SSOverlayRadarSizeIndex', 2]] as $saved => [$target, $max]) {
         array_push($initializeCode, $ilet('StoredValue', $stored($saved)),

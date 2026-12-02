@@ -444,6 +444,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     }
     // Map-only option kept here so the radar is the single writer of the settings slot.
     $b->scalar('Bool', 'SSRadarHideDone', 0);
+    $b->scalar('Bool', 'SSRadarHideLandmarks', 0);
     $b->scalar('Bool', 'SSRadarSavePending', 0);
     $b->scalar('Float', 'SSRadarSaveAt', 0);
     $b->scalar('Float', 'SSRadarMapRefreshElapsed', 0);
@@ -511,7 +512,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     foreach ($b->class->LoadedProperties as $property) { if ($property->Name === 'SSRadarBeaconEggs') { $property->Inner->PropertyClass = $b->native['Actor']; } }
     foreach (['SSRadarSetSelection', 'SSRadarSetView', 'SSRadarApplyView', 'SSRadarChangeZoom', 'SSRadarCycleSize', 'SSRadarToggleEnabled', 'SSRadarIsSolved', 'SSRadarAcknowledgeMapProgress', 'SSRadarSetMapWidget', 'SSRadarMapRefresh',
         'SSRadarRefreshAvailability', 'SSRadarIsPuzzleAvailable', 'SSRadarRefreshSites', 'SSRadarSitePuzzle', 'SSRadarIsSiteLive', 'SSRadarSiteIcon', 'SSRadarRefreshPentadFocus', 'SSRadarIsPentadRelicVisible', 'SSRadarMatchesPentadFocus', 'SSRadarHandleShortcut', ...array_values($inputCallbacks),
-        'SSRadarLoadSettings', 'SSRadarSaveSettings', 'SSRadarRequestSave', 'SSRadarRegisterKeys', 'SSRadarRebind', 'SSRadarResetKeys', 'SSRadarSetHideDone', 'SSRadarApplyIcon', 'SSRadarStartScan', 'SSRadarScan', 'SSRadarIsPointShown', 'SSRadarPruneDisplay', 'SSRadarRender', 'SSRadarRenderMarkers', 'SSRadarInitMaze', 'SSRadarRefreshMaze', 'SSRadarRenderMaze', 'SSRadarUpdate', 'SSRadarTick', 'OnInitialized', 'Construct', 'Destruct'] as $fn) { $b->reserve($fn); }
+        'SSRadarLoadSettings', 'SSRadarSaveSettings', 'SSRadarRequestSave', 'SSRadarRegisterKeys', 'SSRadarRebind', 'SSRadarResetKeys', 'SSRadarSetHideDone', 'SSRadarSetHideLandmarks', 'SSRadarApplyIcon', 'SSRadarStartScan', 'SSRadarScan', 'SSRadarIsPointShown', 'SSRadarPruneDisplay', 'SSRadarRender', 'SSRadarRenderMarkers', 'SSRadarInitMaze', 'SSRadarRefreshMaze', 'SSRadarRenderMaze', 'SSRadarUpdate', 'SSRadarTick', 'OnInitialized', 'Construct', 'Destruct'] as $fn) { $b->reserve($fn); }
     $specialCompletion = AddRadarSpecialCompletion($b, $index['specialCompletions'] ?? []);
     $makeVec = static fn(object $x, object $y): object => $math('MakeVector2D', $x, $y);
     $labelText = static fn(string $n, string $text): object => $b->method($state($n), 'TextBlock', 'SetText', [$b->call('KismetTextLibrary', 'Conv_StringToText', [FilterExpr('StringConst', ['Value' => $text])])]);
@@ -1280,7 +1281,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
             'registration' => 'every mapping of each radar action name is removed, then exactly one is added'],
         'settings' => ['package' => RADAR_SETTINGS_PACKAGE, 'class' => RADAR_SETTINGS_CLASS, 'slot' => RADAR_SETTINGS_SLOT, 'userIndex' => 0, 'fields' => array_keys(RadarSettingsFields()),
             'catalogKey' => RadarSettingsCatalogKey(), 'load' => 'SSRadarLoadSettings in OnInitialized (revision unchanged)', 'save' => 'SSRadarSaveSettings after every applied change',
-            'savedBy' => ['SSRadarSetSelection', 'SSRadarSetView', 'SSRadarSetHideDone', 'SSRadarRebind', 'SSRadarResetKeys']],
+            'savedBy' => ['SSRadarSetSelection', 'SSRadarSetView', 'SSRadarSetHideDone', 'SSRadarSetHideLandmarks', 'SSRadarRebind', 'SSRadarResetKeys']],
         'heightDeadbandCm' => 1000, 'pinLimit' => 24, 'candidateBudget' => 128, 'updateIntervalSeconds' => 0.1,
         'candidateIntervalSeconds' => 0.5, 'displacementInvalidationCm' => 5000, 'indexedPoints' => count($index['positions']), 'gridWidth' => $index['width'], 'gridHeight' => $index['height'],
         'functionNames' => array_keys($b->functions), 'counts' => ['request' => 'SSRadarRequestCounts(Zone)', 'left' => 'SSRadarCountLeft', 'total' => 'SSRadarCountTotal', 'zone' => 'SSRadarCountZone', 'revision' => 'SSRadarCountRevision',

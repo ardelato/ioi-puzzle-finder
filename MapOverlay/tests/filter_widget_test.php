@@ -67,7 +67,7 @@ try {
     $details = json_decode(file_get_contents($manifest), false, 512, JSON_THROW_ON_ERROR);
     $generatedText = file_get_contents($output);
     CheckFilter(str_contains($generatedText, 'SSRadarIsSiteLive') && str_contains($generatedText, 'Show daily puzzles') && !str_contains($generatedText, 'Show possible sites'), 'Map site markers must ask the radar whether a random-spot puzzle stands on them.');
-    CheckFilter(count($details->functionNames) === 66 && count($details->checkboxNames) === 30, 'Filter manifest lost functions or controls.');
+    CheckFilter(count($details->functionNames) === 67 && count($details->checkboxNames) === 31, 'Filter manifest lost functions or controls.');
     // The return beacon: a hidden Great Pearl whose own marker is the beacon's pin.
     $generatedExports = array_column($generated->Exports, null, 'ObjectName');
     $generatedImport = static function (string $name) use ($generated): ?object {
@@ -308,7 +308,7 @@ try {
     $rowOwner = static fn(string $name): string => $generated->Exports[$generated->Exports[$slotOf($exports[$name]) - 1]->OuterIndex - 1]->ObjectName;
     CheckFilter($rowOwner('SSOverlayCheck_radar_enabled_Row') === 'SSOverlayRadarList' && $rowOwner('SSOverlayRadarRangeRow') === 'SSOverlayRadarList'
         && $rowOwner('SSOverlayRadarList') === 'SSOverlayRadarPanel' && $generated->Imports[-1 - $exports['SSOverlayRadarPanel']->ClassIndex]->ObjectName === 'ScrollBox'
-        && $rowOwner('SSOverlayKeyRowToggle') === 'SSOverlayRadarList' && $rowOwner('SSOverlayPuzzlesSaved') === 'SSOverlayPuzzleLayout' && $rowOwner('SSOverlayRadarSaved') === 'SSOverlayRadarList'
+        && $rowOwner('SSOverlayKeyRowToggle') === 'SSOverlayRadarList'
         && $rowOwner('SSOverlayCheck_source_spawn_Row') === 'SSOverlayPuzzleLayout' && $rowOwner('SSOverlayButtonNone') === 'SSOverlayTypesHeader' && $rowOwner('SSOverlayScroll') === 'SSOverlayPuzzleLayout' && $rowOwner('SSOverlayCheck_type_matchbox') === 'SSOverlayCheck_type_matchbox_Line' && $rowOwner('SSOverlayCheck_type_matchbox_Line') === 'SSOverlayList' && $rowOwner('SSOverlayCount_matchbox') === 'SSOverlayCheck_type_matchbox_Line', 'Radar settings belong to the Radar tab, puzzle controls to the Puzzles tab.');
     $checkWheel = static function (object $widget): void {
         $exports = array_column($widget->Exports, null, 'ObjectName');
@@ -354,6 +354,13 @@ try {
     CheckFilter(str_contains($initialize, '"Path":["SSRadarHideDone"]') && str_contains($initialize, '"Value":"' . RADAR_SETTINGS_SLOT . '"') && str_contains($initialize, '"Value":"' . RadarSettingsCatalogKey() . '"')
         && str_contains($initialize, '"StackNode":' . (-1 - array_search('LoadGameFromSlot', array_column($generated->Imports, 'ObjectName'), true)) . ','), 'Map initialization must restore saved settings, including Hide completed.');
     CheckFilter(str_contains($publish, '"VirtualFunctionName":"SSRadarSetHideDone"'), 'Hide completed must reach the radar, which saves it.');
+    CheckFilter(isset($exports['SSOverlayCheck_view_hideLandmarks'], $exports['SSOverlayLandmarksRefresh']) && str_contains($generatedText, 'Hide landmarks')
+        && str_contains($initialize, '"Path":["SSRadarHideLandmarks"]') && str_contains($publish, '"VirtualFunctionName":"SSRadarSetHideLandmarks"'),
+        'Hide landmarks must be a Puzzles tab switch that reaches the radar, which saves it, and comes back from the saved settings.');
+    $landmarksIndex = array_search($exports['SSOverlayLandmarksRefresh'], $generated->Exports, true) + 1;
+    foreach (['SSOverlayHidePins', 'SSOverlayDropPins'] as $caller) {
+        CheckFilter(str_contains(json_encode($exports[$caller]->ScriptBytecode, JSON_THROW_ON_ERROR), '"StackNode":' . $landmarksIndex . ','), $caller . ' must settle the landmarks: hidden with the switch on, shown again once the map closes.');
+    }
     CheckFilter(!isset($exports['SSOverlayRadarKeys']) && !isset($exports['SSOverlayRadarTitle']), 'The static key hint is replaced by key selectors.');
     if (in_array('--native-roundtrip', $argv, true)) {
         $assetTool = OverlayTestAssetGui();
