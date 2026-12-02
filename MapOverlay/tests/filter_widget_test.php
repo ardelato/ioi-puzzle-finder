@@ -67,7 +67,7 @@ try {
     $details = json_decode(file_get_contents($manifest), false, 512, JSON_THROW_ON_ERROR);
     $generatedText = file_get_contents($output);
     CheckFilter(str_contains($generatedText, 'SSRadarIsSiteLive') && str_contains($generatedText, 'Show daily puzzles') && !str_contains($generatedText, 'Show possible sites'), 'Map site markers must ask the radar whether a random-spot puzzle stands on them.');
-    CheckFilter(count($details->functionNames) === 67 && count($details->checkboxNames) === 31, 'Filter manifest lost functions or controls.');
+    CheckFilter(count($details->functionNames) === 104 && count($details->checkboxNames) === 78, 'Filter manifest lost functions or controls.');
     // The return beacon: a hidden Great Pearl whose own marker is the beacon's pin.
     $generatedExports = array_column($generated->Exports, null, 'ObjectName');
     $generatedImport = static function (string $name) use ($generated): ?object {
@@ -100,7 +100,7 @@ try {
     CheckFilter(($legendBeacon['IconName']->CultureInvariantString ?? '') === 'RETURN BEACON (FAST TRAVEL)' && $generated->Imports[-1 - $legendBeacon['IconTexture']->Value]->ObjectName === 'SSBeacon0', 'The Legend must name the return beacon pin.');
     CheckFilter($details->liveProgressFunction === 'SSOverlayRefreshProgress' && $details->liveProgressBudget === 64 && $details->liveProgressIntervalSeconds === 0.25, 'Live map progress must use bounded selected-type checks.');
     CheckFilter($details->initializationFunction === 'OnInitialized' && in_array('OnInitialized', $details->functionNames, true), 'Fresh widgets must reconcile marker visibility with their displayed defaults.');
-    CheckFilter($details->selectionMode === 'any-or-none' && $details->selectionMask === 'SSRadarSelectedMask' && $details->buttonNames === ['SSOverlayButtonNone', 'SSOverlayRadarRange0', 'SSOverlayRadarRange1', 'SSOverlayRadarRange2', 'SSOverlayRadarRange3', 'SSOverlayRadarSize0', 'SSOverlayRadarSize1', 'SSOverlayRadarSize2', 'SSOverlayKeysReset'] && !in_array('SSOverlayTypesAll', $details->functionNames, true), 'Selector must provide multi-type selection, clearing and radar view controls.');
+    CheckFilter($details->selectionMode === 'any-or-none' && $details->selectionMask === 'SSRadarSelectedMask' && $details->buttonNames === ['SSOverlayButtonAll', 'SSOverlayButtonNone', 'SSOverlayRadarRange0', 'SSOverlayRadarRange1', 'SSOverlayRadarRange2', 'SSOverlayRadarRange3', 'SSOverlayRadarSize0', 'SSOverlayRadarSize1', 'SSOverlayRadarSize2', 'SSOverlayKeysReset'] && in_array('SSOverlayTypesAll', $details->functionNames, true), 'Selector must provide multi-type selection, tick-all, clearing and radar view controls.');
     // A Sightseer's pin asks the compass whether it shows and where: at its photo, or at its solve spot while the photo is held.
     $pinCode = static fn(string $fn): string => json_encode($generatedExports[$fn]->ScriptBytecode, JSON_THROW_ON_ERROR);
     CheckFilter(str_contains($pinCode('SSOverlayPinVisible'), '"VirtualFunctionName":"SSRadarSightState"') && str_contains($pinCode('SSOverlayPinVisible'), '"SSOverlayPinSight"'),
@@ -114,6 +114,62 @@ try {
         $handler = json_encode($exports['SSOverlayChanged_type_' . $type]->ScriptBytecode, JSON_THROW_ON_ERROR);
         CheckFilter(!str_contains($handler, '"StackNode":' . (array_search($exports['SSOverlayClearTypes'], $generated->Exports, true) + 1) . ','), 'Selecting a type must not clear the other selected types.');
     }
+    // Category rows: every type sits under at least one, a repeated type has a row in each, and
+    // all of a type's rows share its handler and are redrawn from its one switch.
+    $functionIndex = static fn(string $name): int => array_search($exports[$name], $generated->Exports, true) + 1;
+    $rowBindings = [];
+    foreach ($exports['ComponentDelegateBinding_0']->Data[0]->Value as $binding) {
+        $values = array_column($binding->Value, 'Value', 'Name');
+        $rowBindings[$values['ComponentPropertyName']] = $values['FunctionNameToBind'];
+    }
+    $syncChecks = json_encode($exports['SSOverlaySyncTypeChecks']->ScriptBytecode, JSON_THROW_ON_ERROR);
+    $zoneRows = json_encode($exports['SSOverlayRefreshZone']->ScriptBytecode, JSON_THROW_ON_ERROR);
+    $categoryCounts = json_encode($exports['SSOverlayRefreshCounts']->ScriptBytecode, JSON_THROW_ON_ERROR);
+    $categories = (array)$details->categories;
+    CheckFilter(array_column($categories, 'name') === ['Wall Slabs', 'Floor Slabs', 'Perspective', 'Environment', 'Spherical', 'Hidden Objects', 'Shiny', 'Interaction', 'Airborne', 'Movement',
+        'Enigmatic', 'Discreet', 'Covert', 'Unspecified', 'Cubic', 'Puzzle Box', 'Other'], 'The Puzzles tab must list the players\' categories, then Other.');
+    $listed = [];
+    foreach ($categories as $categoryKey => $category) {
+        $box = 'SSOverlayCat_' . $categoryKey;
+        CheckFilter(isset($exports[$box], $exports[$box . '_Arrow'], $exports[$box . '_Count']) && ($rowBindings[$box] ?? null) === 'SSOverlayCatChanged_' . $categoryKey
+            && ($rowBindings[$box . '_Arrow'] ?? null) === 'SSOverlayCatToggle_' . $categoryKey, 'Every category needs a tick, an arrow and a count.');
+        CheckFilter(count(array_column($exports[$box]->Data, null, 'Name')['WidgetStyle']->Value) === 9, 'A category tick must have a look for partly ticked.');
+        $handler = json_encode($exports['SSOverlayCatChanged_' . $categoryKey]->ScriptBytecode, JSON_THROW_ON_ERROR);
+        $toggle = json_encode($exports['SSOverlayCatToggle_' . $categoryKey]->ScriptBytecode, JSON_THROW_ON_ERROR);
+        CheckFilter(str_contains($handler, '"StackNode":' . $functionIndex('SSOverlaySyncTypeChecks') . ',') && str_contains($handler, '"StackNode":' . $functionIndex('SSOverlayRefresh') . ',')
+            && !str_contains($handler, '"StackNode":' . $functionIndex('SSOverlayClearTypes') . ','), 'A category tick must set its types, redraw the ticks and refresh, leaving other types alone.');
+        CheckFilter(str_contains($toggle, '"Path":["' . $box . '_IsOpen"]') && str_contains($toggle, '"StackNode":' . $functionIndex('SSOverlayRefreshZone') . ','), 'A category arrow must open or close it and redraw the rows.');
+        CheckFilter(str_contains($syncChecks, '"Path":["' . $box . '"]') && str_contains($zoneRows, '"Path":["' . $box . '_Line"]') && str_contains($zoneRows, '"Path":["' . $box . '_IsOpen"]')
+            && str_contains($categoryCounts, '"Path":["' . $box . '_Count"]'), 'Category rows must follow their types, the zone and their open state.');
+        foreach ($category->types as $type) {
+            CheckFilter(str_contains($handler, '"Path":["SSOverlayType_' . $type . '"]'), 'A category tick must set each of its types.');
+            $row = isset($listed[$type]) ? $type . '_in_' . $categoryKey : $type;
+            $listed[$type][] = $row;
+            CheckFilter(isset($exports['SSOverlayCheck_type_' . $row . '_Icon'], $exports['SSOverlayCount_' . $row]) && ($rowBindings['SSOverlayCheck_type_' . $row] ?? null) === 'SSOverlayChanged_type_' . $type,
+                'A type must have a row under each of its categories, all sharing its handler.');
+            CheckFilter(str_contains($syncChecks, '"Path":["SSOverlayCheck_type_' . $row . '"]') && str_contains($zoneRows, '"Path":["SSOverlayCheck_type_' . $row . '_Line"]')
+                && str_contains($categoryCounts, '"Path":["SSOverlayCount_' . $row . '"]'), 'Every row of a type must show its tick, follow the zone and show its count.');
+        }
+    }
+    $listedKeys = array_keys($listed);
+    $typeKeys = $details->typeKeys;
+    sort($listedKeys);
+    sort($typeKeys);
+    CheckFilter($listedKeys === $typeKeys && count($listed['followTheShiny']) === 5 && $listed['levelRestrictionVolume'] === ['levelRestrictionVolume'], 'Every type must be listed, repeated where categories overlap.');
+    foreach (['SSOverlayTypesAll' => 'SSOverlayTickTypes', 'SSOverlayTypesNone' => 'SSOverlayClearTypes'] as $action => $setter) {
+        CheckFilter(str_contains(json_encode($exports[$action]->ScriptBytecode, JSON_THROW_ON_ERROR), '"StackNode":' . $functionIndex($setter) . ',')
+            && str_contains(json_encode($exports[$setter]->ScriptBytecode, JSON_THROW_ON_ERROR), '"StackNode":' . $functionIndex('SSOverlaySyncTypeChecks') . ','), 'All and Clear must set every type and redraw the ticks.');
+    }
+    foreach (['SSOverlayTickTypes', 'SSOverlayClearTypes'] as $setter) {
+        $setterCode = json_encode($exports[$setter]->ScriptBytecode, JSON_THROW_ON_ERROR);
+        CheckFilter(str_contains($setterCode, '"Path":["SSOverlaySearch"]') && str_contains($setterCode, '"Value":"Airborne"') && str_contains($setterCode, '"Value":"Matchbox"'),
+            'All and Clear must act only on the types the search leaves.');
+    }
+    foreach (['SSOverlayButtonAll', 'SSOverlayButtonNone'] as $button) {
+        CheckFilter((array_column($exports[$button]->Data, null, 'Name')['WidgetStyle']->StructType ?? null) === 'ButtonStyle', 'All and Clear must be framed buttons.');
+    }
+    CheckFilter(($rowBindings['SSOverlayButtonAll'] ?? null) === 'SSOverlayTypesAll' && str_contains(json_encode($exports['OnInitialized']->ScriptBytecode, JSON_THROW_ON_ERROR), '"StackNode":' . $functionIndex('SSOverlaySyncTypeChecks') . ','),
+        'The All button must be bound, and a fresh map must draw saved ticks.');
     $zoneIndex = array_search($exports['SSOverlayRefreshZone'], $generated->Exports, true) + 1;
     foreach (['Tick', 'OnInitialized'] as $caller) {
         CheckFilter(str_contains(json_encode($exports[$caller]->ScriptBytecode, JSON_THROW_ON_ERROR), '"StackNode":' . $zoneIndex . ','), $caller . ' must follow the map selected zone.');
@@ -273,7 +329,8 @@ try {
     $zoneRows = json_encode($exports['SSOverlayRefreshZone']->ScriptBytecode, JSON_THROW_ON_ERROR);
     CheckFilter(isset($exports['SSOverlaySearch']) && str_contains($zoneRows, '"Path":["SSOverlaySearch"]') && str_contains($zoneRows, '"Value":"Matchbox"'), 'Rows must follow the search box.');
     $lenImport = -1 - array_search('Len', array_column($generated->Imports, 'ObjectName'), true);
-    CheckFilter(substr_count($zoneRows, '"StackNode":' . $lenImport . ',') === count($details->typeKeys), 'An empty search must list every row (UE4 Contains is false for an empty string).');
+    CheckFilter(substr_count($zoneRows, '"StackNode":' . $lenImport . ',') === 1 && str_contains($zoneRows, '"Path":["Empty"]') && str_contains($zoneRows, '"Value":"Airborne"'),
+        'An empty search must list every row (UE4 Contains is false for an empty string), and a search must match category names.');
     CheckFilter(!str_contains($zoneRows, '"Path":["SSOverlayType_'), 'The search must hide ticked types too: a row must not stay listed because it is ticked.');
     CheckFilter(!str_contains(json_encode($exports['SSOverlayShowTabPuzzles']->ScriptBytecode, JSON_THROW_ON_ERROR), 'SetPosition'), 'Switching tabs must not resize the box.');
     CheckFilter(str_contains($zoneRows, '"Path":["DisplayIndex"]') && str_contains($zoneRows, '"Path":["SSOverlayZoneLabel"]'), 'The zone title must come from the selected zone entry.');

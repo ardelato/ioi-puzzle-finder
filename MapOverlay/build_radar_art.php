@@ -61,7 +61,7 @@ function DrawRadarArt(string $asset): GdImage
         imagefilledellipse($large, $s(192), $s(128), $s(104), $s(208), $track);
         imagefilledrectangle($large, $s(64), $s(24), $s(192), $s(232), $track);
         imagefilledellipse($large, $s($on ? 186 : 70), $s(128), $s(84), $s(168), $on ? $color(240, 215, 154, 0) : $color(150, 160, 160, 0));
-    } elseif ($asset === 'SSCheckNo' || $asset === 'SSCheckOn') {
+    } elseif (in_array($asset, ['SSCheckNo', 'SSCheckOn', 'SSCheckHf'], true)) {
         // Map filter checkboxes in the game's gold-diamond style.
         $gold = $color(220, 181, 99, 0);
         $fill = $color(9, 24, 30, 30);
@@ -70,6 +70,13 @@ function DrawRadarArt(string $asset): GdImage
         imagesetthickness($large, 14 * $scale);
         imagepolygon($large, $diamond(100), $gold);
         if ($asset === 'SSCheckOn') { imagefilledpolygon($large, $diamond(58), $gold); }
+        // Some of a category's types: the lower half of the filled diamond.
+        if ($asset === 'SSCheckHf') { imagefilledpolygon($large, [(128 - 58) * $scale, 128 * $scale, (128 + 58) * $scale, 128 * $scale, 128 * $scale, (128 + 58) * $scale], $gold); }
+    } elseif ($asset === 'SSArrowRt' || $asset === 'SSArrowDn') {
+        // A category's open/close arrow: pointing right when shut, down when open.
+        $gold = $color(220, 181, 99, 0);
+        $points = $asset === 'SSArrowRt' ? [84, 44, 196, 128, 84, 212] : [44, 84, 212, 84, 128, 196];
+        imagefilledpolygon($large, array_map(static fn(int $v): int => $v * $scale, $points), $gold);
     } else {
         throw new InvalidArgumentException('Unknown radar artwork: ' . $asset);
     }
@@ -144,7 +151,7 @@ function BuildRadarArtMain(array $argv): int
     require_once __DIR__ . '/../lib/icon_texture.php';
     $template = $options['template'];
     $manifest = [];
-    foreach (['SSRadRing', 'SSRadHead', 'SSCheckNo', 'SSCheckOn', 'SSButtonN', 'SSButtonH', 'SSButtonP', 'SSToggle0', 'SSToggle1', 'SSBeacon0', 'SSBeaconA'] as $asset) {
+    foreach (['SSRadRing', 'SSRadHead', 'SSCheckNo', 'SSCheckOn', 'SSCheckHf', 'SSArrowRt', 'SSArrowDn', 'SSButtonN', 'SSButtonH', 'SSButtonP', 'SSToggle0', 'SSToggle1', 'SSBeacon0', 'SSBeaconA'] as $asset) {
         $pngPath = $output . DIRECTORY_SEPARATOR . $asset . '.png';
         $image = $asset === 'SSBeacon0' ? DrawBeaconArt($template) : DrawRadarArt($asset);
         try { if (!imagepng($image, $pngPath)) { throw new RuntimeException('Cannot write radar artwork.'); } }

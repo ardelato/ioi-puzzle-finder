@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The Puzzles tab now lists the players' puzzle categories (Wall Slabs,
+  Airborne, Puzzle Box and the rest) in place of one long list of types.
+  Tick a category to tick every type in it at once; its arrow opens it to
+  tick single types. A type in several categories is listed under each and
+  shares one tick, and a category with only some types ticked shows a
+  half-filled tick. Types in no category are under Other. The search box
+  matches category names too. A new **All** button beside **Clear** ticks
+  every type; with a search typed, both act only on the types it matches.
 - Sightseer pins now mark the photo you pick up to start one, not the spot
   it's solved from. A daily Sightseer's photo sits somewhere new each time
   you start the game, up to 180 metres from the old pin, which is why

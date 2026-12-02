@@ -843,6 +843,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $checkOff = $hudTexture('SSCheckNo');
     $checkOn = $hudTexture('SSCheckOn');
     $checkBrush = static fn(string $name, int $texture): object => FilterStruct($name, 'SlateBrush', [FilterVector('ImageSize', 18, 18), OverlayProperty('Object', 'ResourceObject', $texture)]);
+    $arrowBrush = static fn(string $texture): object => FilterStruct('Brush', 'SlateBrush', [FilterVector('ImageSize', 12, 12), OverlayProperty('Object', 'ResourceObject', $hudTexture($texture))]);
     $toggleOff = $hudTexture('SSToggle0');
     $toggleOn = $hudTexture('SSToggle1');
     $toggleBrush = static fn(string $name, int $texture): object => FilterStruct($name, 'SlateBrush', [FilterVector('ImageSize', 36, 18), OverlayProperty('Object', 'ResourceObject', $texture)]);
@@ -852,6 +853,10 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $checkStyle = static fn(): object => FilterStruct('WidgetStyle', 'CheckBoxStyle', [
         $checkBrush('UncheckedImage', $checkOff), $checkBrush('UncheckedHoveredImage', $checkOff), $checkBrush('UncheckedPressedImage', $checkOn),
         $checkBrush('CheckedImage', $checkOn), $checkBrush('CheckedHoveredImage', $checkOn), $checkBrush('CheckedPressedImage', $checkOff)]);
+    // A category's tick has a third look for "some of its types".
+    $checkHalf = $hudTexture('SSCheckHf');
+    $categoryStyle = static fn(): object => FilterStruct('WidgetStyle', 'CheckBoxStyle', [...$checkStyle()->Value,
+        $checkBrush('UndeterminedImage', $checkHalf), $checkBrush('UndeterminedHoveredImage', $checkHalf), $checkBrush('UndeterminedPressedImage', $checkOn)]);
     $voidPointer = FilterVoidPointer();
     $show = static fn(string $name, int $visibility): object => FilterContext(FilterVariable($classIndex, $name, true), FilterCall($native['SetVisibility'], [FilterExpr('ByteConst', ['Value' => $visibility])], 'FinalFunction'), $voidPointer);
     $bindEvent = static function (string $component, string $delegate, string $function) use ($delegateBindings): void {
@@ -992,13 +997,15 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $bindClick('SSOverlayTab' . $tab, 'SSOverlayShowTab' . $tab);
     }
 
-    // A row of children, the ones marked true taking the spare width (so what follows sits at the end).
-    $lineBox = static function (string $name, array $children) use ($asset, $appendWidget, $treeIndex): int {
+    // A row of [child, fill, left padding?] entries, the ones marked true taking the spare width
+    // (so what follows sits at the end).
+    $lineBox = static function (string $name, array $children) use ($asset, $appendWidget, $treeIndex, $margin): int {
         $box = $appendWidget('HorizontalBox', $name, $treeIndex);
         $slots = [];
-        foreach ($children as [$child, $fill]) {
+        foreach ($children as $entry) {
+            [$child, $fill] = $entry;
             $slots[] = $slot = $appendWidget('HorizontalBoxSlot', $name . 'Slot_' . $child, $box, [OverlayProperty('Object', 'Parent', $box), OverlayProperty('Object', 'Content', $child),
-                FilterEnum('VerticalAlignment', 'EVerticalAlignment', 'VAlign_Center'),
+                FilterEnum('VerticalAlignment', 'EVerticalAlignment', 'VAlign_Center'), ...(isset($entry[2]) ? [$margin('Padding', $entry[2], 0, 0, 0)] : []),
                 ...($fill ? [FilterStruct('Size', 'SlateChildSize', [OverlayProperty('Float', 'Value', 1), FilterEnum('SizeRule', 'ESlateSizeRule', 'Fill')])] : [])]);
             $asset->Exports[$child - 1]->Data[] = OverlayProperty('Object', 'Slot', $slot);
         }
@@ -1014,7 +1021,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $zoneStatus = $text('SSOverlayZoneStatus', '', 13, [OverlayProperty('Bool', 'bIsVariable', 1)], false, $muted());
     $variable('SSOverlayZoneStatus', 'TextBlock');
     $addLayoutRow($zoneStatus, 0, 6);
-    $search = $appendWidget('EditableTextBox', 'SSOverlaySearch', $treeIndex, [OverlayProperty('Bool', 'bIsVariable', 1), OverlayText('HintText', 'Search puzzle types'),
+    $search = $appendWidget('EditableTextBox', 'SSOverlaySearch', $treeIndex, [OverlayProperty('Bool', 'bIsVariable', 1), OverlayText('HintText', 'Search types or categories'),
         FilterStruct('WidgetStyle', 'EditableTextBoxStyle', [$boxBrush('BackgroundImageNormal', 'SSButtonN'), $boxBrush('BackgroundImageHovered', 'SSButtonH'), $boxBrush('BackgroundImageFocused', 'SSButtonH'),
             $boxBrush('BackgroundImageReadOnly', 'SSButtonN'), $margin('Padding', 8, 5, 8, 5), $sizedFont(14), FilterStruct('ForegroundColor', 'SlateColor', [$color('SpecifiedColor', 0.92, 0.88, 0.78, 1)])])]);
     $variable('SSOverlaySearch', 'EditableTextBox');
@@ -1027,14 +1034,15 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $asset->Exports[$typesHeader - 1]->Data[0]->Value[] = OverlayProperty('Object', '0', $slot);
         $asset->Exports[$child - 1]->Data[] = OverlayProperty('Object', 'Slot', $slot);
     };
-    $headerSlot($text('SSOverlayTypesLabel', 'PUZZLE TYPES', 12, [], false, $gold()));
+    $headerSlot($text('SSOverlayTypesLabel', 'CATEGORIES', 12, [], false, $gold()));
     $headerSlot($rule('SSOverlayTypesRule'), true, 8);
     $buttons = [];
-    foreach (['None' => 'Clear'] as $action => $label) {
+    foreach (['All' => 'All', 'None' => 'Clear'] as $action => $label) {
         $buttonName = 'SSOverlayButton' . $action;
-        $buttonIndex = $appendWidget('Button', $buttonName, $treeIndex, [OverlayProperty('Bool', 'bIsVariable', 1), $color('BackgroundColor', 0, 0, 0, 0)]);
-        $buttonText = $text($buttonName . '_Text', $label, 13, [], false, $gold());
-        $buttonSlot = $appendWidget('ButtonSlot', $buttonName . '_Content', $buttonIndex, [OverlayProperty('Object', 'Parent', $buttonIndex), OverlayProperty('Object', 'Content', $buttonText), $margin('Padding', 4, 0, 0, 0)]);
+        // Framed like the Compass tab's buttons, so the two actions read as buttons, not as text.
+        $buttonIndex = $appendWidget('Button', $buttonName, $treeIndex, [OverlayProperty('Bool', 'bIsVariable', 1), $gameButton()]);
+        $buttonText = $text($buttonName . '_Text', $label, 12, [], false);
+        $buttonSlot = $appendWidget('ButtonSlot', $buttonName . '_Content', $buttonIndex, [OverlayProperty('Object', 'Parent', $buttonIndex), OverlayProperty('Object', 'Content', $buttonText), $margin('Padding', 0, 0, 0, 0)]);
         $asset->Exports[$buttonIndex - 1]->Data[] = FilterArray('Slots', [$buttonSlot]);
         $asset->Exports[$buttonText - 1]->Data[] = OverlayProperty('Object', 'Slot', $buttonSlot);
         $headerSlot($buttonIndex, false, 4);
@@ -1133,18 +1141,116 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $variable('SSOverlayKeysNote', 'TextBlock');
     $radarRows[] = $keysNote;
     $setIsChecked = $native['SetIsChecked'];
-    $clearIndex = count($asset->Exports) + 1;
-    $clearCode = [FilterExpr('LetBool', ['VariableExpression' => FilterVariable($classIndex, 'SSOverlayBatch', true), 'AssignmentExpression' => FilterExpr('True')]),
-    ];
-    foreach ($filters as $filter) {
-        if ($filter['group'] !== 'type') { continue; }
-        $clearCode[] = FilterExpr('LetBool', ['VariableExpression' => FilterVariable($classIndex, $filter['state'], true), 'AssignmentExpression' => FilterExpr('False')]);
-        $clearCode[] = FilterContext(FilterVariable($classIndex, 'SSOverlayCheck_type_' . $filter['key'], true), FilterCall($setIsChecked, [FilterExpr('False')], 'FinalFunction'), $voidPointer);
+    $setCheckedState = OverlayImport($asset, 'SetCheckedState', $widgetClasses['CheckBox'][0], '/Script/CoreUObject', 'Function');
+    $batch = static fn(bool $on): object => FilterExpr('LetBool', ['VariableExpression' => FilterVariable($classIndex, 'SSOverlayBatch', true), 'AssignmentExpression' => FilterExpr($on ? 'True' : 'False')]);
+    $typeState = static fn(string $key): object => FilterVariable($classIndex, 'SSOverlayType_' . $key, true);
+    // The list is category rows with their types beneath. A type in several categories has a row
+    // in each; its first row keeps the plain names (SSOverlayCheck_type_KEY), the others add the category.
+    $categories = GetOverlayCategories($catalog);
+    $typeFilterByKey = array_column($typeFilters, null, 'key');
+    $rows = array_values(array_filter($filters, static fn(array $filter): bool => $filter['group'] !== 'type'));
+    $typeRows = [];
+    foreach ($categories as $categoryKey => $category) {
+        foreach ($category['types'] as $position => $key) {
+            $row = isset($typeRows[$key]) ? $key . '_in_' . $categoryKey : $key;
+            $typeRows[$key][$categoryKey] = $row;
+            $rows[] = $typeFilterByKey[$key] + ['row' => $row, 'category' => $categoryKey, 'opensCategory' => $position === 0, 'first' => count($typeRows[$key]) === 1];
+        }
     }
-    $clearCode[] = FilterExpr('LetBool', ['VariableExpression' => FilterVariable($classIndex, 'SSOverlayBatch', true), 'AssignmentExpression' => FilterExpr('False')]);
-    $addFunction('SSOverlayClearTypes', [], [...$clearCode, ...FilterReturn()]);
-    foreach ($filters as $filter) {
-        $checkboxName = 'SSOverlayCheck_' . $filter['group'] . '_' . $filter['key'];
+    // Ticks only show state: every row of a type follows its one switch, and a category's tick
+    // reads all, some or none of its types.
+    $syncChecksIndex = count($asset->Exports) + 1;
+    $sv = static fn(string $name): object => FilterVariable($syncChecksIndex, $name);
+    $svLet = static fn(string $name, object $value): object => FilterExpr('LetBool', ['VariableExpression' => $sv($name), 'AssignmentExpression' => $value]);
+    $syncCode = [$batch(true)];
+    foreach ($categories as $categoryKey => $category) {
+        $setState = static fn(int $state): object => FilterContext(FilterVariable($classIndex, 'SSOverlayCat_' . $categoryKey, true),
+            FilterCall($setCheckedState, [FilterExpr('ByteConst', ['Value' => $state])], 'FinalFunction'), $voidPointer);
+        array_push($syncCode, $svLet('All', FilterExpr('True')), $svLet('Any', FilterExpr('False')));
+        foreach ($category['types'] as $key) {
+            array_push($syncCode, $svLet('All', FilterCall($native['BooleanAND'], [$sv('All'), $typeState($key)])), $svLet('Any', FilterCall($native['BooleanOR'], [$sv('Any'), $typeState($key)])));
+        }
+        // ECheckBoxState: 0 unchecked, 1 checked, 2 undetermined.
+        array_push($syncCode,
+            FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Part_' . $categoryKey, 'BooleanExpression' => $sv('All')]), $setState(1), FilterExpr('Jump', ['CodeOffset' => 0, '__target' => 'Next_' . $categoryKey]),
+            ['label' => 'Part_' . $categoryKey],
+            FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'None_' . $categoryKey, 'BooleanExpression' => $sv('Any')]), $setState(2), FilterExpr('Jump', ['CodeOffset' => 0, '__target' => 'Next_' . $categoryKey]),
+            ['label' => 'None_' . $categoryKey], $setState(0), ['label' => 'Next_' . $categoryKey]);
+    }
+    foreach ($typeRows as $key => $names) {
+        foreach ($names as $row) {
+            $syncCode[] = $svLet('CheckValue', $typeState($key));
+            $syncCode[] = FilterContext(FilterVariable($classIndex, 'SSOverlayCheck_type_' . $row, true), FilterCall($setIsChecked, [$sv('CheckValue')], 'FinalFunction'), $voidPointer);
+        }
+    }
+    $syncCode[] = $batch(false);
+    $addFunction('SSOverlaySyncTypeChecks', [FilterField($boolTemplate, 'CheckValue'), FilterField($boolTemplate, 'All'), FilterField($boolTemplate, 'Any')], FilterCompileCode([...$syncCode, ...FilterReturn()]));
+    // All and Clear act on what the search leaves: every type with no search, otherwise the types
+    // whose name or category name matches.
+    $setShownTypes = static function (string $name, bool $on) use ($asset, $classIndex, $native, $typeFilters, $typeRows, $categories, $typeState, $typedLocal, $boolTemplate, $addFunction, $syncChecksIndex): int {
+        $fn = count($asset->Exports) + 1;
+        $l = static fn(string $local): object => FilterVariable($fn, $local);
+        $contains = static fn(string $text): object => FilterCall($native['Contains'], [FilterExpr('StringConst', ['Value' => $text]), $l('SearchText'), FilterExpr('False'), FilterExpr('False')]);
+        // Store the box's text first: an object-context call must not feed a native parameter directly.
+        $code = [
+            FilterExpr('Let', ['Value' => FilterPointer($fn, 'SearchValue'), 'Variable' => $l('SearchValue'), 'Expression' => FilterContext(FilterVariable($classIndex, 'SSOverlaySearch', true),
+                FilterCall($native['GetTextBox'], [], 'FinalFunction'), FilterPointer($fn, 'SearchValue'))]),
+            FilterExpr('Let', ['Value' => FilterPointer($fn, 'SearchText'), 'Variable' => $l('SearchText'), 'Expression' => FilterCall($native['Conv_TextToString'], [$l('SearchValue')])]),
+            FilterExpr('LetBool', ['VariableExpression' => $l('Empty'), 'AssignmentExpression' => FilterCall($native['EqualEqual_IntInt'], [FilterCall($native['Len'], [$l('SearchText')]), FilterExpr('IntConst', ['Value' => 0])])]),
+        ];
+        foreach ($typeFilters as $filter) {
+            $match = FilterCall($native['BooleanOR'], [$l('Empty'), $contains($filter['label'])]);
+            foreach (array_keys($typeRows[$filter['key']]) as $categoryKey) { $match = FilterCall($native['BooleanOR'], [$match, $contains($categories[$categoryKey]['name'])]); }
+            array_push($code,
+                FilterExpr('LetBool', ['VariableExpression' => $l('Shown'), 'AssignmentExpression' => $match]),
+                FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Next_' . $filter['key'], 'BooleanExpression' => $l('Shown')]),
+                FilterExpr('LetBool', ['VariableExpression' => $typeState($filter['key']), 'AssignmentExpression' => FilterExpr($on ? 'True' : 'False')]),
+                ['label' => 'Next_' . $filter['key']]);
+        }
+        return $addFunction($name, [$typedLocal('SearchText', 'StrProperty', 16), $typedLocal('SearchValue', 'TextProperty', 24), FilterField($boolTemplate, 'Empty'), FilterField($boolTemplate, 'Shown')],
+            FilterCompileCode([...$code, FilterCall($syncChecksIndex, [], 'LocalFinalFunction'), ...FilterReturn()]));
+    };
+    $clearIndex = $setShownTypes('SSOverlayClearTypes', false);
+    $tickAllIndex = $setShownTypes('SSOverlayTickTypes', true);
+    $changedGuard = static fn(): array => [FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Change', 'BooleanExpression' => FilterVariable($classIndex, 'SSOverlayBatch', true)]),
+        FilterExpr('Return', ['ReturnExpression' => FilterExpr('Nothing')]), ['label' => 'Change'], FilterCall($syncRadarIndex, [], 'LocalFinalFunction')];
+    $addCategoryRow = static function (string $key) use ($asset, $class, $default, $treeIndex, $categories, $appendWidget, $variable, $text, $color, $margin, $lineBox, $addRow, $arrowBrush, $categoryStyle,
+        $boolTemplate, $addFunction, $changedGuard, $typeState, $syncChecksIndex, $refreshIndex, $delegateBindings, &$checkboxes): void {
+        $name = 'SSOverlayCat_' . $key;
+        $arrow = $appendWidget('Button', $name . '_Arrow', $treeIndex, [OverlayProperty('Bool', 'bIsVariable', 1), $color('BackgroundColor', 0, 0, 0, 0)]);
+        $shut = $appendWidget('Image', $name . '_Shut', $treeIndex, [OverlayProperty('Bool', 'bIsVariable', 1), $arrowBrush('SSArrowRt')]);
+        $open = $appendWidget('Image', $name . '_Open', $treeIndex, [OverlayProperty('Bool', 'bIsVariable', 1), $arrowBrush('SSArrowDn'), FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed')]);
+        $arrowBox = $lineBox($name . '_ArrowBox', [[$shut, false], [$open, false]]);
+        $arrowSlot = $appendWidget('ButtonSlot', $name . '_ArrowContent', $arrow, [OverlayProperty('Object', 'Parent', $arrow), OverlayProperty('Object', 'Content', $arrowBox), $margin('Padding', 0, 4, 2, 4)]);
+        $asset->Exports[$arrow - 1]->Data[] = FilterArray('Slots', [$arrowSlot]);
+        $asset->Exports[$arrowBox - 1]->Data[] = OverlayProperty('Object', 'Slot', $arrowSlot);
+        $checkbox = $appendWidget('CheckBox', $name, $treeIndex, [FilterEnum('CheckedState', 'ECheckBoxState', 'Unchecked'), OverlayProperty('Bool', 'bIsVariable', 1), $categoryStyle(),
+            FilterEnum('HorizontalAlignment', 'EHorizontalAlignment', 'HAlign_Fill')]);
+        // Names read like type names; gold is kept for the All and Clear actions.
+        $label = $text($name . '_Text', $categories[$key]['name'], 14, [], false);
+        $contentSlot = $appendWidget('PanelSlot', $name . '_Content', $checkbox, [OverlayProperty('Object', 'Parent', $checkbox), OverlayProperty('Object', 'Content', $label)]);
+        $asset->Exports[$checkbox - 1]->Data[] = FilterArray('Slots', [$contentSlot]);
+        $asset->Exports[$label - 1]->Data[] = OverlayProperty('Object', 'Slot', $contentSlot);
+        $count = $text($name . '_Count', '', 13, [FilterEnum('Justification', 'ETextJustify', 'Right'), OverlayProperty('Bool', 'bIsVariable', 1)], false);
+        $line = $lineBox($name . '_Line', [[$arrow, false], [$checkbox, true], [$count, false]]);
+        $asset->Exports[$line - 1]->Data[] = OverlayProperty('Bool', 'bIsVariable', 1);
+        $addRow($line);
+        foreach (['' => 'CheckBox', '_Arrow' => 'Button', '_Shut' => 'Image', '_Open' => 'Image', '_Count' => 'TextBlock', '_Line' => 'HorizontalBox'] as $suffix => $type) { $variable($name . $suffix, $type); }
+        $checkboxes[] = $name;
+        $class->LoadedProperties[] = FilterField($boolTemplate, $name . '_IsOpen');
+        $default->Data[] = OverlayProperty('Bool', $name . '_IsOpen', 0);
+        // Ticking a category sets every type in it, whatever else is ticked; unticking clears them.
+        $handlerIndex = count($asset->Exports) + 1;
+        $addFunction('SSOverlayCatChanged_' . $key, [FilterField($boolTemplate, 'bIsChecked', 'CPF_Parm')], FilterCompileCode([...$changedGuard(),
+            ...array_map(static fn(string $type): object => FilterExpr('LetBool', ['VariableExpression' => $typeState($type), 'AssignmentExpression' => FilterVariable($handlerIndex, 'bIsChecked')]), $categories[$key]['types']),
+            FilterCall($syncChecksIndex, [], 'LocalFinalFunction'), FilterCall($refreshIndex, [], 'LocalFinalFunction'), ...FilterReturn()]));
+        $delegateBindings->Value[] = FilterStruct('ComponentDelegateBindings', 'BlueprintComponentDelegateBinding', [
+            OverlayProperty('Name', 'ComponentPropertyName', $name), OverlayProperty('Name', 'DelegatePropertyName', 'OnCheckStateChanged'),
+            OverlayProperty('Name', 'FunctionNameToBind', 'SSOverlayCatChanged_' . $key)]);
+    };
+    foreach ($rows as $filter) {
+        if ($filter['opensCategory'] ?? false) { $addCategoryRow($filter['category']); }
+        $checkboxName = 'SSOverlayCheck_' . $filter['group'] . '_' . ($filter['row'] ?? $filter['key']);
         $isSwitch = $filter['group'] !== 'type';
         $checkbox = $appendWidget('CheckBox', $checkboxName, $treeIndex, [FilterEnum('CheckedState', 'ECheckBoxState', $filter['default'] ? 'Checked' : 'Unchecked'), OverlayProperty('Bool', 'bIsVariable', 1), $isSwitch ? $toggleStyle() : $checkStyle(),
             ...($isSwitch ? [] : [FilterEnum('HorizontalAlignment', 'EHorizontalAlignment', 'HAlign_Fill')])]);
@@ -1160,8 +1266,8 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             $iconTexture = OverlayImport($asset, $iconName, $iconPackage, '/Script/Engine', 'Texture2D');
             $row = $appendWidget('HorizontalBox', $checkboxName . '_Row', $treeIndex);
             $icon = $appendWidget('Image', $checkboxName . '_Icon', $treeIndex, [FilterStruct('Brush', 'SlateBrush', [FilterVector('ImageSize', 28, 28), OverlayProperty('Object', 'ResourceObject', $iconTexture)])]);
-            $count = $text('SSOverlayCount_' . $filter['key'], '', 13, [FilterEnum('Justification', 'ETextJustify', 'Right'), OverlayProperty('Bool', 'bIsVariable', 1)], false);
-            $variable('SSOverlayCount_' . $filter['key'], 'TextBlock');
+            $count = $text('SSOverlayCount_' . $filter['row'], '', 13, [FilterEnum('Justification', 'ETextJustify', 'Right'), OverlayProperty('Bool', 'bIsVariable', 1)], false);
+            $variable('SSOverlayCount_' . $filter['row'], 'TextBlock');
             $slots = [];
             foreach ([$icon, $label] as $child) {
                 $slot = $appendWidget('HorizontalBoxSlot', $checkboxName . '_RowSlot_' . $child, $row, [OverlayProperty('Object', 'Parent', $row), OverlayProperty('Object', 'Content', $child),
@@ -1190,27 +1296,24 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             $asset->Exports[$checkbox - 1]->Data[] = FilterArray('Slots', [$contentSlot]);
             $asset->Exports[$content - 1]->Data[] = OverlayProperty('Object', 'Slot', $contentSlot);
             // The count sits outside the checkbox, at the end of the row.
-            if ($filter['group'] === 'type') { $placed = $lineBox($checkboxName . '_Line', [[$checkbox, true], [$count, false]]); $asset->Exports[$placed - 1]->Data[] = OverlayProperty('Bool', 'bIsVariable', 1); $variable($checkboxName . '_Line', 'HorizontalBox'); }
+            if ($filter['group'] === 'type') { $placed = $lineBox($checkboxName . '_Line', [[$checkbox, true, 30], [$count, false]]); $asset->Exports[$placed - 1]->Data[] = OverlayProperty('Bool', 'bIsVariable', 1); $variable($checkboxName . '_Line', 'HorizontalBox'); }
         }
         if ($filter['group'] === 'radar') { $addRadarRow($placed); } elseif ($filter['group'] === 'source' || $filter['group'] === 'view') { $addLayoutRow($placed, 2, 2); } else { $addRow($placed); }
         $variable($checkboxName, 'CheckBox');
-        $handlerIndex = count($asset->Exports) + 1;
         $handlerName = 'SSOverlayChanged_' . $filter['group'] . '_' . $filter['key'];
-        $parameter = FilterField($boolTemplate, 'bIsChecked', 'CPF_Parm');
-        $write = FilterExpr('LetBool', ['VariableExpression' => FilterVariable($classIndex, $filter['state'], true), 'AssignmentExpression' => FilterVariable($handlerIndex, 'bIsChecked')]);
-        $code = [FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Change', 'BooleanExpression' => FilterVariable($classIndex, 'SSOverlayBatch', true)]), FilterExpr('Return', ['ReturnExpression' => FilterExpr('Nothing')]), ['label' => 'Change'],
-            FilterCall($syncRadarIndex, [], 'LocalFinalFunction')];
-        if ($filter['group'] === 'type') {
+        // Every row of a type shares the type's one handler.
+        if ($filter['first'] ?? true) {
+            $handlerIndex = count($asset->Exports) + 1;
+            $parameter = FilterField($boolTemplate, 'bIsChecked', 'CPF_Parm');
+            $code = [...$changedGuard(), FilterExpr('LetBool', ['VariableExpression' => FilterVariable($classIndex, $filter['state'], true), 'AssignmentExpression' => FilterVariable($handlerIndex, 'bIsChecked')])];
             // Types toggle independently; the radar receives the combined mask on Refresh.
-            $code[] = $write;
-        } else {
-            $code[] = $write;
+            if ($filter['group'] === 'type') { $code[] = FilterCall($syncChecksIndex, [], 'LocalFinalFunction'); }
             // Commit the explicit checkbox choice before Refresh pulls hotkey state.
             if ($filter['group'] === 'radar') { $code[] = FilterCall($publishRadarIndex, [], 'LocalFinalFunction'); }
+            $addFunction($handlerName, [$parameter], FilterCompileCode([
+                ...$code, ['label' => 'Refresh'], FilterCall($refreshIndex, [], 'LocalFinalFunction'), ...FilterReturn(),
+            ]));
         }
-        $addFunction($handlerName, [$parameter], FilterCompileCode([
-            ...$code, ['label' => 'Refresh'], FilterCall($refreshIndex, [], 'LocalFinalFunction'), ...FilterReturn(),
-        ]));
         $delegateBindings->Value[] = FilterStruct('ComponentDelegateBindings', 'BlueprintComponentDelegateBinding', [
             OverlayProperty('Name', 'ComponentPropertyName', $checkboxName), OverlayProperty('Name', 'DelegatePropertyName', 'OnCheckStateChanged'),
             OverlayProperty('Name', 'FunctionNameToBind', $handlerName),
@@ -1220,9 +1323,9 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             foreach ($radarRows as $radarRow) { $addRadarRow($radarRow); }
         }
     }
-    foreach (['None' => false] as $action => $enabled) {
+    foreach (['All' => $tickAllIndex, 'None' => $clearIndex] as $action => $setIndex) {
         $name = 'SSOverlayTypes' . $action;
-        $addFunction($name, [], [FilterCall($syncRadarIndex, [], 'LocalFinalFunction'), FilterCall($clearIndex, [], 'LocalFinalFunction'),
+        $addFunction($name, [], [FilterCall($syncRadarIndex, [], 'LocalFinalFunction'), FilterCall($setIndex, [], 'LocalFinalFunction'),
             FilterCall($refreshIndex, [], 'LocalFinalFunction'), ...FilterReturn()]);
         $bindClick('SSOverlayButton' . $action, $name);
     }
@@ -1274,6 +1377,8 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $zoneCode[] = $zlet('SearchValue', FilterContext(FilterVariable($classIndex, 'SSOverlaySearch', true),
         FilterCall($native['GetTextBox'], [], 'FinalFunction'), FilterPointer($zoneFunction, 'SearchValue')));
     $zoneCode[] = $zlet('SearchText', FilterCall($native['Conv_TextToString'], [$zl('SearchValue')]));
+    $zbool = static fn(string $name, object $value): object => FilterExpr('LetBool', ['VariableExpression' => $zl($name), 'AssignmentExpression' => $value]);
+    $zoneCode[] = $zbool('Empty', FilterCall($native['EqualEqual_IntInt'], [FilterCall($native['Len'], [$zl('SearchText')]), FilterExpr('IntConst', ['Value' => 0])]));
     $zoneRadar = static fn(string $name): object => FilterContext(FilterVariable($classIndex, 'SSOverlayRadarState', true), FilterVariable($native['RadarClass'], $name, true), FilterPointer($native['RadarClass'], $name));
     array_push($zoneCode,
         FilterExpr('LetBool', ['VariableExpression' => $zl('CountsValid'), 'AssignmentExpression' => FilterExpr('False')]),
@@ -1308,21 +1413,46 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             $sites = $sites === null ? $match : FilterCall($native['BooleanOR'], [$sites, $match]);
         }
         if ($sites !== null) { $present = FilterCall($native['BooleanOR'], [$present, FilterCall($native['BooleanAND'], [FilterVariable($classIndex, 'SSOverlaySource_spawn', true), $sites])]); }
-        $matches = FilterCall($native['BooleanOR'], [FilterCall($native['EqualEqual_IntInt'], [FilterCall($native['Len'], [$zl('SearchText')]), FilterExpr('IntConst', ['Value' => 0])]),
-            FilterCall($native['Contains'], [FilterExpr('StringConst', ['Value' => $filter['label']]), $zl('SearchText'), FilterExpr('False'), FilterExpr('False')])]);
         // A type the switches leave nothing of here (Hide completed, Show daily puzzles) leaves the
-        // list even when ticked; it stays ticked. The search hides ticked types too (players read a
-        // ticked row that ignores the search as the search not working); they stay ticked and pinned.
-        $present = FilterCall($native['BooleanAND'], [FilterCall($native['BooleanAND'], [$present, FilterCall($native['Not_PreBool'], [$zl('Done')])]), $matches]);
-        // Hide the whole line (checkbox and count), or its count and spacing stay behind.
-        $row = 'SSOverlayCheck_type_' . $filter['key'] . '_Line';
+        // list even when ticked; it stays ticked.
         array_push($zoneCode,
-            FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Hide_' . $filter['key'], 'BooleanExpression' => $present]),
-            $show($row, 0), FilterExpr('Jump', ['CodeOffset' => 0, '__target' => 'Next_' . $filter['key']]),
-            ['label' => 'Hide_' . $filter['key']], $show($row, 1), ['label' => 'Next_' . $filter['key']]);
+            $zbool('Here_' . $filter['key'], FilterCall($native['BooleanAND'], [$present, FilterCall($native['Not_PreBool'], [$zl('Done')])])),
+            $zbool('Hit_' . $filter['key'], FilterCall($native['Contains'], [FilterExpr('StringConst', ['Value' => $filter['label']]), $zl('SearchText'), FilterExpr('False'), FilterExpr('False')])));
+    }
+    // A category lists while any of its types is here; its types show while it is open. A search
+    // opens every category it leaves and matches a type's name or its category's, hiding ticked
+    // types too (players read a ticked row that ignores the search as the search not working).
+    foreach ($categories as $categoryKey => $category) {
+        $name = 'SSOverlayCat_' . $categoryKey;
+        $open = static fn(): object => FilterCall($native['BooleanOR'], [FilterVariable($classIndex, $name . '_IsOpen', true), FilterCall($native['Not_PreBool'], [$zl('Empty')])]);
+        array_push($zoneCode,
+            $zbool('CatHit', FilterCall($native['Contains'], [FilterExpr('StringConst', ['Value' => $category['name']]), $zl('SearchText'), FilterExpr('False'), FilterExpr('False')])),
+            $zbool('Any', FilterExpr('False')));
+        foreach ($category['types'] as $key) {
+            // Hide the whole line (checkbox and count), or its count and spacing stay behind.
+            $row = 'SSOverlayCheck_type_' . $typeRows[$key][$categoryKey] . '_Line';
+            $id = $categoryKey . '_' . $key;
+            array_push($zoneCode,
+                $zbool('Shown', FilterCall($native['BooleanAND'], [$zl('Here_' . $key), FilterCall($native['BooleanOR'], [FilterCall($native['BooleanOR'], [$zl('Empty'), $zl('Hit_' . $key)]), $zl('CatHit')])])),
+                $zbool('Any', FilterCall($native['BooleanOR'], [$zl('Any'), $zl('Shown')])),
+                $zbool('Shown', FilterCall($native['BooleanAND'], [$zl('Shown'), $open()])),
+                FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Hide_' . $id, 'BooleanExpression' => $zl('Shown')]),
+                $show($row, 0), FilterExpr('Jump', ['CodeOffset' => 0, '__target' => 'Next_' . $id]),
+                ['label' => 'Hide_' . $id], $show($row, 1), ['label' => 'Next_' . $id]);
+        }
+        array_push($zoneCode,
+            FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'HideCat_' . $categoryKey, 'BooleanExpression' => $zl('Any')]),
+            $show($name . '_Line', 0), FilterExpr('Jump', ['CodeOffset' => 0, '__target' => 'Arrow_' . $categoryKey]),
+            ['label' => 'HideCat_' . $categoryKey], $show($name . '_Line', 1), ['label' => 'Arrow_' . $categoryKey],
+            $zbool('Shown', $open()),
+            FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Shut_' . $categoryKey, 'BooleanExpression' => $zl('Shown')]),
+            $show($name . '_Open', 0), $show($name . '_Shut', 1), FilterExpr('Jump', ['CodeOffset' => 0, '__target' => 'NextCat_' . $categoryKey]),
+            ['label' => 'Shut_' . $categoryKey], $show($name . '_Open', 1), $show($name . '_Shut', 0), ['label' => 'NextCat_' . $categoryKey]);
     }
     $zoneLocals = [FilterField($intTemplate, 'ZoneIndex'), FilterField($intTemplate, 'NewZone'), FilterField($boolTemplate, 'Changed'), FilterField($intTemplate, 'ZoneNumber'),
-        FilterField($intTemplate, 'CountZone'), FilterField($intTemplate, 'TotalCount'), FilterField($intTemplate, 'LeftCount'), FilterField($boolTemplate, 'CountsValid'), FilterField($boolTemplate, 'Done')];
+        FilterField($intTemplate, 'CountZone'), FilterField($intTemplate, 'TotalCount'), FilterField($intTemplate, 'LeftCount'), FilterField($boolTemplate, 'CountsValid'), FilterField($boolTemplate, 'Done'),
+        ...array_map(static fn(string $name): object => FilterField($boolTemplate, $name), ['Empty', 'CatHit', 'Any', 'Shown'])];
+    foreach ($typeFilters as $filter) { array_push($zoneLocals, FilterField($boolTemplate, 'Here_' . $filter['key']), FilterField($boolTemplate, 'Hit_' . $filter['key'])); }
     foreach (['Left', 'Total'] as $name) {
         $field = FilterField($arrayTemplate, $name);
         $field->Inner = FilterField($intTemplate, $name);
@@ -1342,6 +1472,14 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $addFunction('SSOverlayRefreshZone', $zoneLocals, FilterCompileCode([...$zoneCode,
         FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Done', 'BooleanExpression' => $zl('Changed')]),
         FilterCall($refreshIndex, [], 'LocalFinalFunction'), ['label' => 'Done'], ...FilterReturn()]));
+    // A category's arrow opens or closes it; the zone pass above redraws the rows.
+    foreach (array_keys($categories) as $categoryKey) {
+        $isOpen = static fn(): object => FilterVariable($classIndex, 'SSOverlayCat_' . $categoryKey . '_IsOpen', true);
+        $addFunction('SSOverlayCatToggle_' . $categoryKey, [], [
+            FilterExpr('LetBool', ['VariableExpression' => $isOpen(), 'AssignmentExpression' => FilterCall($native['Not_PreBool'], [$isOpen()])]),
+            FilterCall($zoneFunction, [], 'LocalFinalFunction'), ...FilterReturn()]);
+        $bindClick('SSOverlayCat_' . $categoryKey . '_Arrow', 'SSOverlayCatToggle_' . $categoryKey);
+    }
     // Per-zone counts are computed by the long-lived radar (fixed puzzles plus live Hub puzzles)
     // and shown as "solved / total"; the map only requests and displays them.
     $countsFunction = count($asset->Exports) + 1;
@@ -1359,11 +1497,12 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $clet('Total', $radarField('SSRadarCountTotal')),
         $clet('CountZone', $radarField('SSRadarCountZone')),
         $clet('LeftSum', FilterExpr('IntConst', ['Value' => 0])),
+        ...array_map(static fn(string $categoryKey): object => $clet('Sum_' . $categoryKey, FilterExpr('IntConst', ['Value' => 0])), array_keys($categories)),
     ];
     foreach ($typeFilters as $filter) {
         $k = $filter['key'];
         $slot = OverlayCatalogSlot($k);
-        array_push($countsCode,
+        array_push($countsCode, ...[
             $clet('Label', FilterExpr('StringConst', ['Value' => ''])),
             // Counts for another zone (still being computed) stay blank.
             FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Show_' . $k, 'BooleanExpression' => FilterCall($native['EqualEqual_IntInt'], [$cl('CountZone'), $cl('Zone')])]),
@@ -1371,11 +1510,22 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             FilterCall($native['Array_Get'], [$cl('Left'), FilterExpr('IntConst', ['Value' => $slot]), $cl('LeftCount')]),
             FilterCall($native['Array_Get'], [$cl('Total'), FilterExpr('IntConst', ['Value' => $slot]), $cl('TotalCount')]),
             $clet('LeftSum', FilterCall($native['Add_IntInt'], [$cl('LeftSum'), $cl('LeftCount')])),
+            ...array_map(static fn(string $categoryKey): object => $clet('Sum_' . $categoryKey, FilterCall($native['Add_IntInt'], [$cl('Sum_' . $categoryKey), $cl('LeftCount')])), array_keys($typeRows[$k])),
             // What's left to go solve: a total would move with every daily rotation.
             $clet('Label', FilterCall($native['Concat_StrStr'], [FilterCall($native['Conv_IntToString'], [$cl('LeftCount')]), FilterExpr('StringConst', ['Value' => ' left'])])),
             ['label' => 'Show_' . $k],
             $clet('LabelText', FilterCall($native['Conv_StringToText'], [$cl('Label')])),
-            FilterContext(FilterVariable($classIndex, 'SSOverlayCount_' . $k, true), FilterCall($native['SetText'], [$cl('LabelText')], 'FinalFunction'), $voidPointer));
+            ...array_map(static fn(string $row): object => FilterContext(FilterVariable($classIndex, 'SSOverlayCount_' . $row, true), FilterCall($native['SetText'], [$cl('LabelText')], 'FinalFunction'), $voidPointer), array_values($typeRows[$k]))]);
+    }
+    // A category's count is what is left across its types here.
+    foreach (array_keys($categories) as $categoryKey) {
+        array_push($countsCode,
+            $clet('Label', FilterExpr('StringConst', ['Value' => ''])),
+            FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'ShowCat_' . $categoryKey, 'BooleanExpression' => FilterCall($native['EqualEqual_IntInt'], [$cl('CountZone'), $cl('Zone')])]),
+            $clet('Label', FilterCall($native['Concat_StrStr'], [FilterCall($native['Conv_IntToString'], [$cl('Sum_' . $categoryKey)]), FilterExpr('StringConst', ['Value' => ' left'])])),
+            ['label' => 'ShowCat_' . $categoryKey],
+            $clet('LabelText', FilterCall($native['Conv_StringToText'], [$cl('Label')])),
+            FilterContext(FilterVariable($classIndex, 'SSOverlayCat_' . $categoryKey . '_Count', true), FilterCall($native['SetText'], [$cl('LabelText')], 'FinalFunction'), $voidPointer));
     }
     // Header: the selected zone's title (from RefreshZone), then progress.
     $str = static fn(string $value): object => FilterExpr('StringConst', ['Value' => $value]);
@@ -1401,7 +1551,8 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         FilterContext(FilterVariable($classIndex, 'SSOverlayZoneHeader', true), FilterCall($native['SetText'], [$cl('LabelText')], 'FinalFunction'), $voidPointer),
         $clet('LabelText', FilterCall($native['Conv_StringToText'], [$cl('Status')])),
         FilterContext(FilterVariable($classIndex, 'SSOverlayZoneStatus', true), FilterCall($native['SetText'], [$cl('LabelText')], 'FinalFunction'), $voidPointer));
-    $countLocals = [FilterField($intTemplate, 'Zone'), FilterField($intTemplate, 'Revision'), FilterField($intTemplate, 'CountZone'), FilterField($intTemplate, 'LeftCount'), FilterField($intTemplate, 'TotalCount'), FilterField($intTemplate, 'LeftSum')];
+    $countLocals = [FilterField($intTemplate, 'Zone'), FilterField($intTemplate, 'Revision'), FilterField($intTemplate, 'CountZone'), FilterField($intTemplate, 'LeftCount'), FilterField($intTemplate, 'TotalCount'), FilterField($intTemplate, 'LeftSum'),
+        ...array_map(static fn(string $categoryKey): object => FilterField($intTemplate, 'Sum_' . $categoryKey), array_keys($categories))];
     foreach (['Header' => ['StrProperty', 16], 'Status' => ['StrProperty', 16], 'ZoneName' => ['StrProperty', 16], 'ZoneCountText' => ['StrProperty', 16]] as $name => [$type, $size]) {
         $field = FilterField($intTemplate, $name);
         $field->SerializedType = $type;
@@ -1481,10 +1632,13 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             $initializeCode[] = FilterExpr('LetBool', ['VariableExpression' => FilterVariable($classIndex, $filter['state'], true),
                 'AssignmentExpression' => FilterCall($native['NotEqual_IntInt'], [FilterCall($native['And_IntInt'], [FilterVariable($initializedIndex, 'SelectedMask'), FilterExpr('IntConst', ['Value' => OverlayTypeBit($filter['key'])])]), FilterExpr('IntConst', ['Value' => 0])])]);
         }
+        // Type and category ticks are drawn from the type switches in one pass below.
+        if ($filter['group'] === 'type') { continue; }
         $initializeCode[] = FilterExpr('LetBool', ['VariableExpression' => FilterVariable($initializedIndex, 'CheckValue'), 'AssignmentExpression' => FilterVariable($classIndex, $filter['state'], true)]);
         $initializeCode[] = FilterContext(FilterVariable($classIndex, 'SSOverlayCheck_' . $filter['group'] . '_' . $filter['key'], true),
             FilterCall($setIsChecked, [FilterVariable($initializedIndex, 'CheckValue')], 'FinalFunction'), $voidPointer);
     }
+    $initializeCode[] = FilterCall($syncChecksIndex, [], 'LocalFinalFunction');
     $initializeCode[] = FilterExpr('LetBool', ['VariableExpression' => FilterVariable($classIndex, 'SSOverlayBatch', true), 'AssignmentExpression' => FilterExpr('False')]);
     $storeLocal = FilterField($objectTemplate, 'Store');
     $storeLocal->PropertyClass = $native['RadarSettings'];
@@ -1589,6 +1743,9 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         }
     }
     foreach ($filters as $filter) { $asset->NameMap[] = $filter['tag']; $asset->NameMap[] = $filter['state']; }
+    foreach ($typeFilters as $filter) { array_push($asset->NameMap, 'Here_' . $filter['key'], 'Hit_' . $filter['key']); }
+    foreach (array_keys($categories) as $categoryKey) { array_push($asset->NameMap, 'SSOverlayCat_' . $categoryKey . '_IsOpen', 'Sum_' . $categoryKey); }
+    array_push($asset->NameMap, 'All', 'Any', 'Empty', 'CatHit', 'Shown', 'UndeterminedImage', 'UndeterminedHoveredImage', 'UndeterminedPressedImage');
     $asset->NameMap = array_values(array_unique(array_merge($asset->NameMap, ['SaveStatsOverlay', 'SaveStats.Source.static', 'SaveStats.Source.hub', 'Index', 'bIsChecked',
         'Marker', 'VisibleOnMap', 'OnCheckStateChanged', 'ECheckBoxState', 'ECheckBoxState::Checked', 'ECheckBoxState::Unchecked',
         'CheckedState', 'ScrollBox', 'ScrollBoxSlot', 'ConsumeMouseWheel', 'EConsumeMouseWheel', 'EConsumeMouseWheel::Always', 'PanelSlot', 'CheckBox', 'ZOrder', 'BrushColor', 'AutoWrapText', 'EVerticalAlignment::VAlign_Center',
@@ -1615,7 +1772,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     foreach ($asset->Imports as $import) { array_push($names, $import->ObjectName, $import->ClassPackage, $import->ClassName); }
     foreach (array_unique($names) as $name) { $asset->NameMap[] = $name; $asset->NameMap[] = preg_replace('/_[0-9]+$/', '', $name); }
     $asset->NameMap = array_values(array_unique($asset->NameMap));
-    return [$asset, ['functionNames' => $functions, 'checkboxNames' => $checkboxes, 'buttonNames' => $buttons, 'widgetNames' => $newExports,
+    return [$asset, ['functionNames' => $functions, 'checkboxNames' => $checkboxes, 'categories' => array_map(static fn(array $category): array => ['name' => $category['name'], 'types' => $category['types']], $categories), 'buttonNames' => $buttons, 'widgetNames' => $newExports,
         'refreshFunction' => $refreshName, 'refreshFunctionIndex' => $refreshIndex, 'functionBytecodeSizes' => array_column(array_values(array_filter($asset->Exports, static fn(object $e): bool => in_array($e->ObjectName, $functions, true))), 'ScriptBytecodeSize', 'ObjectName'),
         'sourceDefaults' => ['static' => true, 'hub' => true, 'spawn' => true], 'typeKeys' => array_keys($catalog),
         'visibilityRule' => 'selected type matches AND (static OR hub OR random-spot sites enabled) AND a random-spot site holds a live unsolved puzzle of a selected type (radar SSRadarIsSiteLive) AND puzzle is not live-completed AND Pentad relic belongs to the active positive puzzle ID without positive collected proof AND verified dynamic Hub puzzle is available when native authority is ready; none selected hides every overlay marker', 'selectionMode' => 'any-or-none', 'selectionMask' => 'SSRadarSelectedMask', 'typeBits' => array_combine(array_column($typeFilters, 'key'), array_map(static fn(array $filter): int => OverlayTypeBit($filter['key']), $typeFilters)), 'nativeProperty' => 'MarkerEmitter.Marker.VisibleOnMap',

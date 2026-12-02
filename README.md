@@ -161,11 +161,18 @@ The map legend in the lower right has three tabs: **Legend** (the game's own),
 
 - The header shows the zone and, at the end of its line, how many puzzles are
   left to solve there.
-- The list shows the puzzle types found in that zone, sorted by name, with how
-  many are *left* at the end of each row. With daily puzzles on, that counts
-  the ones out right now; the number changes as they rotate. Counts fill in
-  over a few seconds after opening the map or changing zone.
-- Type in the search box to narrow the list; **Clear** unticks everything.
+- The list shows categories (Wall Slabs, Airborne, Puzzle Box and the like)
+  with how many puzzles are *left* at the end of each row. With daily puzzles
+  on, that counts the ones out right now; the number changes as they rotate.
+  Counts fill in over a few seconds after opening the map or changing zone.
+- Tick a category to tick every type in it. Its arrow opens it into its
+  types, which you can tick one by one. A type that belongs to several
+  categories is listed under each and has one tick: change it in one place
+  and it changes in the others. A half-filled tick on a category means some
+  of its types are ticked. Types in no category sit under **Other**.
+- Type in the search box to narrow the list by type or category name;
+  the **All** and **Clear** buttons tick or untick every type, or only the
+  ones the search matches while one is typed.
 - **Hide completed** removes finished types from the list. Ticked types stay so
   you can untick them. A type with nothing left right now counts as completed;
   it comes back by itself when a daily rotation brings more.
