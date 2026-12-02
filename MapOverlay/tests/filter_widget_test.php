@@ -275,6 +275,8 @@ try {
     $countsCode = json_encode($exports['SSOverlayRefreshCounts']->ScriptBytecode, JSON_THROW_ON_ERROR);
     CheckFilter(str_contains($countsCode, '"Value":" left"') && !str_contains($countsCode, '"Value":" / "') && str_contains($countsCode, '"Path":["SSOverlayZoneCount"]'),
         'Types and the zone must read "N left", the zone count at the end of its name line.');
+    CheckFilter(str_contains($countsCode, '"Value":"..."') && !str_contains($countsCode, 'Counting'),
+        'Counting must show in the zone count slot, not on a line of its own that pushes the list down.');
     $panelRight = array_column(array_column($generated->Exports[$slotOf($exports['SSOverlayPanel']) - 1]->Data, 'Value', 'Name')['LayoutData'][0]->Value, 'Value', 'Name')['Right'];
     CheckFilter($panelRight > 0, 'Content must stay inside the legend panel so it keeps a gap from the screen edge.');
     foreach (['SSOverlayCheck_radar_enabled', 'SSOverlayCheck_source_spawn'] as $switch) {

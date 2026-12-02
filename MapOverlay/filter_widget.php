@@ -1379,14 +1379,16 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $clet('Header', $str('Zone not detected')), $clet('Status', $str('Pins and counts need a selected zone')), $clet('ZoneCountText', $str('')),
         FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'HeaderReady', 'BooleanExpression' => FilterCall($native['Greater_IntInt'], [$cl('Zone'), FilterExpr('IntConst', ['Value' => 0])])]),
         $clet('ZoneName', FilterVariable($classIndex, 'SSOverlayZoneLabel', true)),
-        $clet('Header', $cl('ZoneName')), $clet('Status', $str('Counting puzzles...')),
+        // Counting shows where the count lands, so nothing below the zone line moves.
+        // Dots only: a word there runs into the longest zone names.
+        $clet('Header', $cl('ZoneName')), $clet('Status', $str('')), $clet('ZoneCountText', $str('...')),
         FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'HeaderZone', 'BooleanExpression' => FilterCall($native['EqualEqual_IntInt'], [$cl('CountZone'), $cl('Zone')])]),
-        $clet('ZoneCountText', $concat(FilterCall($native['Conv_IntToString'], [$cl('LeftSum')]), $str(' left'))), $clet('Status', $str('')),
+        $clet('ZoneCountText', $concat(FilterCall($native['Conv_IntToString'], [$cl('LeftSum')]), $str(' left'))),
         ['label' => 'HeaderZone'],
         ['label' => 'HeaderReady'],
         $clet('LabelText', FilterCall($native['Conv_StringToText'], [$cl('ZoneCountText')])),
         FilterContext(FilterVariable($classIndex, 'SSOverlayZoneCount', true), FilterCall($native['SetText'], [$cl('LabelText')], 'FinalFunction'), $voidPointer),
-        // The status line only holds a message; once counted it folds away.
+        // The status line only says there's no zone; with one it folds away.
         FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'StatusShown', 'BooleanExpression' => FilterCall($native['EqualEqual_IntInt'], [FilterCall($native['Len'], [$cl('Status')]), FilterExpr('IntConst', ['Value' => 0])])]),
         $show('SSOverlayZoneStatus', 1), FilterExpr('Jump', ['CodeOffset' => 0, '__target' => 'StatusDone']),
         ['label' => 'StatusShown'], $show('SSOverlayZoneStatus', 0), ['label' => 'StatusDone'],
