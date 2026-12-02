@@ -8,10 +8,15 @@ ordinary save backup before testing; no debug save or console command is needed.
 
 - Start the game and open/close the map. Confirm normal map controls, hover
   banners, quest panels and the map legend remain usable.
-- Open the **Puzzles** tab and tick several puzzle types, together and one at
-  a time. Confirm each type's pins use its icon and **Clear** removes the
-  addon pins. Change zone on the map and check the list, the *N left*
-  counts and the pins follow it. Try the search box and **Hide completed**.
+- Open the **Puzzles** tab, open a category with its arrow and tick several
+  puzzle types, together and one at a time. Confirm each type's pins use its
+  icon and **Clear** removes the addon pins. Change zone on the map and check
+  the list, the *N left* counts and the pins follow it. Try the search box
+  (a type name and a category name) and **Hide completed**.
+- Tick a category: every type in it should be ticked and pinned, and other
+  categories sharing those types should show a half-filled tick. Untick one
+  of its types under another category and check the tick changes in both
+  places. **All** should tick every type.
 - Scroll the puzzle list to both ends. The wheel should stay with the list
   while the pointer is over it, without zooming the world map.
 - Enable the compass, close the map and move/turn. Check F8, F3, F4 and F10,

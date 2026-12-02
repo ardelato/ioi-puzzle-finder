@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- The Puzzles tab now lists the players' puzzle categories (Wall Slabs,
+  Airborne, Puzzle Box and the rest) in place of one long list of types.
+  Tick a category to tick every type in it at once; its arrow opens it to
+  tick single types. A type in several categories is listed under each and
+  shares one tick, and a category with only some types ticked shows a
+  half-filled tick. Types in no category are under Other. The search box
+  matches category names too, and a new **All** beside **Clear** ticks
+  every type.
 - With the compass switched off, daily puzzles at random spots (Logic Grid,
   Match Three, Phasic Dial and the like) show on the map and count in the
   Puzzles tab again. They only appeared while the compass was on; with it
