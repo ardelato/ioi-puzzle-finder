@@ -253,7 +253,7 @@ final class RadarWidgetBuilder
             $properties[] = $p;
         }
         if ($returnType !== null) {
-            if (!in_array($returnType, ['Bool', 'Int'], true)) { throw new InvalidArgumentException('Unsupported radar result type.'); }
+            if (!in_array($returnType, ['Bool', 'Int', 'Float'], true)) { throw new InvalidArgumentException('Unsupported radar result type.'); }
             $properties[] = $this->field($returnType, 'ReturnValue', 'CPF_Parm, CPF_OutParm, CPF_ReturnParm');
         }
         foreach ($locals as $n => $kind) {
@@ -271,6 +271,7 @@ final class RadarWidgetBuilder
         $end = match ($returnType) {
             'Bool' => [FilterExpr('Return', ['ReturnExpression' => FilterExpr('False')]), FilterExpr('EndOfScript')],
             'Int' => [FilterExpr('Return', ['ReturnExpression' => FilterExpr('IntConst', ['Value' => 0])]), FilterExpr('EndOfScript')],
+            'Float' => [FilterExpr('Return', ['ReturnExpression' => FilterExpr('FloatConst', ['Value' => 0.0])]), FilterExpr('EndOfScript')],
             default => FilterReturn() };
         $code = RadarCompile([...$parts, ...$end]);
         $fn = FilterFunction($this->functionTemplate, $i, 1, $name, $properties, []);
@@ -379,6 +380,17 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
             foreach (['X', 'Y', 'Z'] as $axis) { $pentadLocal[$axis][] = $position[strtolower($axis)]; }
         }
     }
+    // Sightseers (see sightseer_metadata.php): each one's point by puzzle ID, plus one, and
+    // whether its photo's spot is known. A daily one's isn't until the game is seen to hold it.
+    $viewType = array_search('viewfinder', $index['typeKeys'], true);
+    $sightPoints = [];
+    $sightLocated = array_fill(0, count($index['positions']), 1);
+    foreach ($pointTypes as $point => $type) {
+        if ($type !== $viewType || $index['puzzleIds'][$point] <= 0 || $index['isSpawn'][$point]) { continue; }
+        $sightPoints[$index['puzzleIds'][$point]] = $point + 1;
+        if ($index['hubAvailabilityZones'][$point] > 0) { $sightLocated[$point] = 0; }
+    }
+    $sightPointById = $sightPoints === [] ? [] : array_replace(array_fill(0, max(array_keys($sightPoints)) + 1, 0), $sightPoints);
     $b = new RadarWidgetBuilder($base);
     foreach (['CharPuzzleComponent', 'Seek5', 'PuzzleBase', 'Seek5HiddenObject'] as $nativeClass) {
         $b->native[$nativeClass] = OverlayImport($b->asset, $nativeClass, $b->native['IslandsofInsight'], '/Script/CoreUObject', 'Class');
@@ -465,6 +477,13 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $b->arrayField('Name', 'SSRadarTypeTags', array_map(static fn(string $key): string => 'SaveStats.Type.' . $key, $index['typeKeys']));
     $b->arrayField('Int', 'SSRadarPointTypes', array_values($pointTypes));
     $b->arrayField('Int', 'SSRadarTypeBits', $typeBits);
+    $b->arrayField('Int', 'SSRadarSightPointById', $sightPointById);
+    $b->arrayField('Int', 'SSRadarSightLocated', $sightLocated);
+    $b->arrayField('Int', 'SSRadarSightLocatedStart', $sightLocated);
+    // The Sightseer whose photo the player holds (0: none) and where it is solved from.
+    $b->scalar('Int', 'SSRadarSightId', 0);
+    foreach (['X', 'Y', 'Z'] as $axis) { $b->scalar('Float', 'SSRadarSight' . $axis, 0); }
+    $b->scalar('Bool', 'SSRadarSightMoved', 0);
     AddRadarLiveSiteFields($b, $index);
     $texture = static function (string $name) use ($b): int {
         $package = OverlayImport($b->asset, '/Game/ASophia/UI/HUD/Markers/Textures/' . $name, 0, '/Script/CoreUObject', 'Package');
@@ -508,10 +527,15 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $b->child('Image', 'SSRadarBeaconArrow', [FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed'), $brush($texture('SSBeaconA'))], 108, 108, 14, 14);
     $b->child('TextBlock', 'SSRadarBeaconDistance', [OverlayText('Text', ''), $font(10), FilterEnum('Justification', 'ETextJustify', 'Center'),
         FilterStruct('ColorAndOpacity', 'SlateColor', [$linear('SpecifiedColor', 1.0, 0.76, 0.5, 1)]), FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed')], 108, 108, 52, 16);
+    // A held Sightseer photo's solve spot wears the Sightseer pin: in range at its spot, beyond it a gold rim arrow and distance.
+    $b->child('Image', 'SSRadarSight', [FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed'), $brush($texture($viewType === false ? 'SSIcon006' : OverlayStaticIconAsset($catalog['viewfinder']['iconAsset'])))], 108, 108, 22, 22);
+    $b->child('Image', 'SSRadarSightArrow', [FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed'), $brush($texture('SSRadHead')), $linear('ColorAndOpacity', 1.0, 0.82, 0.32, 1)], 108, 108, 14, 14);
+    $b->child('TextBlock', 'SSRadarSightDistance', [OverlayText('Text', ''), $font(10), FilterEnum('Justification', 'ETextJustify', 'Center'),
+        FilterStruct('ColorAndOpacity', 'SlateColor', [$linear('SpecifiedColor', 1.0, 0.86, 0.45, 1)]), FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed')], 108, 108, 52, 16);
     $b->arrayField('Object', 'SSRadarBeaconEggs', []);
     foreach ($b->class->LoadedProperties as $property) { if ($property->Name === 'SSRadarBeaconEggs') { $property->Inner->PropertyClass = $b->native['Actor']; } }
     foreach (['SSRadarSetSelection', 'SSRadarSetView', 'SSRadarApplyView', 'SSRadarChangeZoom', 'SSRadarCycleSize', 'SSRadarToggleEnabled', 'SSRadarIsSolved', 'SSRadarAcknowledgeMapProgress', 'SSRadarSetMapWidget', 'SSRadarMapRefresh',
-        'SSRadarRefreshAvailability', 'SSRadarIsPuzzleAvailable', 'SSRadarRefreshSites', 'SSRadarSitePuzzle', 'SSRadarIsSiteLive', 'SSRadarSiteIcon', 'SSRadarRefreshPentadFocus', 'SSRadarIsPentadRelicVisible', 'SSRadarMatchesPentadFocus', 'SSRadarHandleShortcut', ...array_values($inputCallbacks),
+        'SSRadarRefreshAvailability', 'SSRadarIsPuzzleAvailable', 'SSRadarRefreshSites', 'SSRadarSitePuzzle', 'SSRadarIsSiteLive', 'SSRadarSiteIcon', 'SSRadarRefreshPentadFocus', 'SSRadarRefreshSight', 'SSRadarSightState', 'SSRadarSightCoord', 'SSRadarIsPentadRelicVisible', 'SSRadarMatchesPentadFocus', 'SSRadarHandleShortcut', ...array_values($inputCallbacks),
         'SSRadarLoadSettings', 'SSRadarSaveSettings', 'SSRadarRequestSave', 'SSRadarRegisterKeys', 'SSRadarRebind', 'SSRadarResetKeys', 'SSRadarSetHideDone', 'SSRadarSetHideLandmarks', 'SSRadarApplyIcon', 'SSRadarStartScan', 'SSRadarScan', 'SSRadarIsPointShown', 'SSRadarPruneDisplay', 'SSRadarRender', 'SSRadarRenderMarkers', 'SSRadarInitMaze', 'SSRadarRefreshMaze', 'SSRadarRenderMaze', 'SSRadarUpdate', 'SSRadarTick', 'OnInitialized', 'Construct', 'Destruct'] as $fn) { $b->reserve($fn); }
     $specialCompletion = AddRadarSpecialCompletion($b, $index['specialCompletions'] ?? []);
     $makeVec = static fn(object $x, object $y): object => $math('MakeVector2D', $x, $y);
@@ -543,7 +567,16 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $unless($math('Greater_IntInt', $state('SSRadarFocusPuzzleId'), $i(0)), 'Overview'),
         FilterExpr('Return', ['ReturnExpression' => $localCall('SSRadarIsPentadRelicVisible', [$p('PuzzleId'), $p('RelicIndex')])]),
         ['label' => 'Overview'], FilterExpr('Return', ['ReturnExpression' => $math('EqualEqual_IntInt', $p('RelicIndex'), $i(0))]),
-        ['label' => 'Other'], FilterExpr('Return', ['ReturnExpression' => $bool(true)]),
+        // A Sightseer shows where its photo is, once that is known; none shows while a photo is held.
+        ['label' => 'Other'], ...($viewType === false ? [] : [
+            $array('Array_Get', $state('SSRadarPointTypes'), $p('Point'), $p('PointType')),
+            $unless($math('EqualEqual_IntInt', $p('PointType'), $i($viewType)), 'Plain'),
+            $unless($math('EqualEqual_IntInt', $state('SSRadarSightId'), $i(0)), 'Held'),
+            $array('Array_Get', $state('SSRadarSightLocated'), $p('Point'), $p('RelicIndex')),
+            FilterExpr('Return', ['ReturnExpression' => $math('Greater_IntInt', $p('RelicIndex'), $i(0))]),
+            ['label' => 'Held'], FilterExpr('Return', ['ReturnExpression' => $bool(false)]),
+            ['label' => 'Plain']]),
+        FilterExpr('Return', ['ReturnExpression' => $bool(true)]),
     ], null, 'Bool');
     $fn = $b->functions['SSRadarIsSolved'];
     $p = static fn(string $n): object => FilterVariable($fn, $n);
@@ -727,6 +760,8 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     // Read the local character's native worker list through its reflected getter.
     // Unknown/incomplete catalog entries and missing authority keep the overview.
     $b->define('SSRadarRefreshPentadFocus', [], $focusLocals, [
+        // Every caller that keeps the Pentad focus fresh keeps the held Sightseer fresh too.
+        $localCall('SSRadarRefreshSight'),
         $focusLet('NewFocus', $i(0)), $focusLet('NewActor', FilterExpr('ObjectConst', ['Value' => 0])), ...$foundReset,
         ...($seek5Type === false ? [$jump('Commit')] : [$unless($math('NotEqual_IntInt', $math('And_IntInt', $state('SSRadarSelectedMask'), $i(OverlayTypeBit('seek5'))), $i(0)), 'Commit')]),
         $focusLet('Player', FilterExpr('DynamicCast', ['ClassPtr' => $b->native['SophiaCharacter'], 'TargetExpression' => $b->call('GameplayStatics', 'GetPlayerCharacter', [FilterExpr('Self'), $i(0)])])),
@@ -752,6 +787,87 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         if (str_starts_with($property->Name, 'NewObject')) { $type = 'Seek5HiddenObject'; }
         if ($type !== null) { $property->PropertyClass = $b->native[$type]; }
     }
+    // The Sightseer whose photo the player holds is CharPuzzleComponent.activeViewfinder; it is
+    // solved from its camera's spot. While one is held the compass and map show only that spot.
+    $fn = $b->functions['SSRadarRefreshSight'];
+    $p = static fn(string $n): object => FilterVariable($fn, $n);
+    $sightLet = static fn(string $n, object $v): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $p($n), 'Expression' => $v]);
+    $spot = static fn(string $axis): object => FilterExpr('StructMemberContext', ['StructMemberExpression' => FilterPointer($b->native['Vector'], $axis), 'StructExpression' => $p('Spot')]);
+    $sightChanged = [$setBool('SSRadarMapProgressDirty', $bool(true)), ...$clear, $revise()];
+    $b->define('SSRadarRefreshSight', [], ['Player' => 'Object', 'PuzzleComponent' => 'Object', 'Camera' => 'Object', 'View' => 'Object', 'Texture' => 'Object',
+        'Spot' => 'Struct', 'NewId' => 'Int', 'Point' => 'Int', 'Zone' => 'Int'], [
+        $sightLet('Player', FilterExpr('DynamicCast', ['ClassPtr' => $b->native['SophiaCharacter'], 'TargetExpression' => $b->call('GameplayStatics', 'GetPlayerCharacter', [FilterExpr('Self'), $i(0)])])),
+        $unless($valid($p('Player')), 'None'),
+        $sightLet('PuzzleComponent', $nativeProperty($p('Player'), 'SophiaCharacter', 'CharPuzzleComponent')),
+        $unless($valid($p('PuzzleComponent')), 'None'),
+        $sightLet('Camera', $nativeProperty($p('PuzzleComponent'), 'CharPuzzleComponent', 'activeViewfinder')),
+        $unless($valid($p('Camera')), 'None'),
+        $sightLet('View', $nativeProperty($p('Camera'), 'ViewfinderCamera', 'Camera')),
+        $unless($valid($p('View')), 'None'),
+        $sightLet('NewId', $nativeProperty($p('Camera'), 'PuzzleBase', 'KrakenId')),
+        $unless($math('Greater_IntInt', $p('NewId'), $i(0)), 'None'),
+        $unless($math('NotEqual_IntInt', $p('NewId'), $state('SSRadarSightId')), 'Done'),
+        $sightLet('Spot', $b->method($p('View'), 'SceneComponent', 'K2_GetComponentLocation', [], FilterPointer($fn, 'Spot'))),
+        $set('SSRadarSightX', $spot('X')), $set('SSRadarSightY', $spot('Y')), $set('SSRadarSightZ', $spot('Z')),
+        $set('SSRadarSightId', $p('NewId')),
+        // Its compass mark wears the pin it had: teal rim for a daily Sightseer, gold otherwise.
+        ...($viewType === false ? [] : [
+            $sightLet('Zone', $i(0)),
+            $unless($math('Less_IntInt', $p('NewId'), $array('Array_Length', $state('SSRadarSightPointById'))), 'Brush'),
+            $array('Array_Get', $state('SSRadarSightPointById'), $p('NewId'), $p('Point')),
+            $unless($math('Greater_IntInt', $p('Point'), $i(0)), 'Brush'),
+            $array('Array_Get', $state('SSRadarHubAvailabilityZones'), $math('Subtract_IntInt', $p('Point'), $i(1)), $p('Zone')),
+            ['label' => 'Brush'],
+            $sightLet('Point', $math('SelectInt', $i($viewType + count($index['typeKeys'])), $i($viewType), $math('Greater_IntInt', $p('Zone'), $i(0)))),
+            $array('Array_Get', $state('SSRadarPinTextures'), $p('Point'), $p('Texture')),
+            $b->method($state('SSRadarSight'), 'Image', 'SetBrushFromTexture', [$p('Texture'), $bool(false)])]),
+        ...$sightChanged, $jump('Done'),
+        ['label' => 'None'], $unless($math('NotEqual_IntInt', $state('SSRadarSightId'), $i(0)), 'Done'),
+        $set('SSRadarSightId', $i(0)), ...$sightChanged,
+        ['label' => 'Done'],
+    ]);
+    foreach ($b->asset->Exports[$fn - 1]->LoadedProperties as $property) {
+        $type = ['Player' => 'SophiaCharacter', 'PuzzleComponent' => 'CharPuzzleComponent', 'Camera' => 'ViewfinderCamera', 'View' => 'SceneComponent', 'Texture' => 'Texture2D'][$property->Name] ?? null;
+        if ($type !== null) { $property->PropertyClass = $b->native[$type]; }
+    }
+    // Map: how a Sightseer's pin stands. 0: hidden (another photo is held, or its own photo's spot
+    // isn't known yet); 1: at its photo; 2: its photo is held, so at the spot it is solved from.
+    $fn = $b->functions['SSRadarSightState'];
+    $p = static fn(string $n): object => FilterVariable($fn, $n);
+    // The lookup is built per function: its variables belong to the function that runs it.
+    $knownPoint = static function (int $fn, string $miss) use ($b, $state, $math, $array, $unless, $i): array {
+        $p = static fn(string $n): object => FilterVariable($fn, $n);
+        return [
+            $unless($math('BooleanAND', $math('GreaterEqual_IntInt', $p('PuzzleId'), $i(0)), $math('Less_IntInt', $p('PuzzleId'), $array('Array_Length', $state('SSRadarSightPointById')))), $miss),
+            $array('Array_Get', $state('SSRadarSightPointById'), $p('PuzzleId'), $p('Point')),
+            $unless($math('Greater_IntInt', $p('Point'), $i(0)), $miss),
+            FilterExpr('Let', ['Value' => FilterPointer($fn, 'Point'), 'Variable' => $p('Point'), 'Expression' => $math('Subtract_IntInt', $p('Point'), $i(1))])];
+    };
+    $b->define('SSRadarSightState', ['PuzzleId' => 'Int'], ['Point' => 'Int', 'Known' => 'Int'], [
+        $unless($math('EqualEqual_IntInt', $state('SSRadarSightId'), $i(0)), 'Held'),
+        ...$knownPoint($fn, 'Shown'),
+        $array('Array_Get', $state('SSRadarSightLocated'), $p('Point'), $p('Known')),
+        $unless($math('Greater_IntInt', $p('Known'), $i(0)), 'Hidden'),
+        ['label' => 'Shown'], FilterExpr('Return', ['ReturnExpression' => $i(1)]),
+        ['label' => 'Held'], $unless($math('EqualEqual_IntInt', $p('PuzzleId'), $state('SSRadarSightId')), 'Hidden'),
+        FilterExpr('Return', ['ReturnExpression' => $i(2)]),
+        ['label' => 'Hidden'], FilterExpr('Return', ['ReturnExpression' => $i(0)])], null, 'Int');
+    // Map: one coordinate (Axis 0, 1, 2) of where a Sightseer's pin stands now; Fallback when unknown.
+    $fn = $b->functions['SSRadarSightCoord'];
+    $p = static fn(string $n): object => FilterVariable($fn, $n);
+    $coord = [$unless($math('BooleanAND', $math('Greater_IntInt', $p('PuzzleId'), $i(0)), $math('EqualEqual_IntInt', $p('PuzzleId'), $state('SSRadarSightId'))), 'Photo')];
+    foreach (['X', 'Y', 'Z'] as $axis => $name) {
+        $coord = [...$coord, $unless($math('EqualEqual_IntInt', $p('Axis'), $i($axis)), 'Held' . $axis),
+            FilterExpr('Return', ['ReturnExpression' => $state('SSRadarSight' . $name)]), ['label' => 'Held' . $axis]];
+    }
+    $coord = [...$coord, $jump('Unknown'), ['label' => 'Photo'], ...$knownPoint($fn, 'Unknown')];
+    foreach (['X', 'Y', 'Z'] as $axis => $name) {
+        $coord = [...$coord, $unless($math('EqualEqual_IntInt', $p('Axis'), $i($axis)), 'Photo' . $axis),
+            $array('Array_Get', $state('SSRadar' . $name), $p('Point'), $p('Value')),
+            FilterExpr('Return', ['ReturnExpression' => $p('Value')]), ['label' => 'Photo' . $axis]];
+    }
+    $b->define('SSRadarSightCoord', ['PuzzleId' => 'Int', 'Axis' => 'Int', 'Fallback' => 'Float'], ['Point' => 'Int', 'Value' => 'Float'],
+        [...$coord, ['label' => 'Unknown'], FilterExpr('Return', ['ReturnExpression' => $p('Fallback')])], null, 'Float');
     $fn = $b->functions['SSRadarSetSelection'];
     $p = static fn(string $n): object => FilterVariable($fn, $n);
     $b->define('SSRadarSetSelection', ['SelectedMask' => 'Int', 'IncludeSites' => 'Bool', 'Enabled' => 'Bool'], [], [
@@ -846,12 +962,16 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         ['label' => 'Done']];
     $b->define('SSRadarApplyIcon', [], ['Count' => 'Int', 'Last' => 'Int', 'Type' => 'Int', 'Bit' => 'Int'], $parts);
     $floorCell = static fn(object $position, int $origin): object => $math('Subtract_IntInt', $math('FFloor', $math('Divide_FloatFloat', $position, $f(20000))), $i($origin));
+    // A daily Sightseer's point is filed in the grid by the spot it is solved from, and its photo
+    // stands up to a cell away: with Sightseer ticked the search takes one more cell each way.
+    $scanReach = static fn(): object => $viewType === false ? $state('SSRadarRadiusCm') : $math('Add_FloatFloat', $state('SSRadarRadiusCm'),
+        $math('SelectFloat', $f(20000), $f(0), $math('NotEqual_IntInt', $math('And_IntInt', $state('SSRadarSelectedMask'), $i(OverlayTypeBit('viewfinder'))), $i(0))));
     $startParts = [$array('Array_Clear', $state('SSRadarBestIndices')), $array('Array_Clear', $state('SSRadarBestDistances')),
         $set('SSRadarScanX', $state('SSRadarPlayerX')), $set('SSRadarScanY', $state('SSRadarPlayerY')),
-        $set('SSRadarMinCol', $math('Max', $floorCell($math('Subtract_FloatFloat', $state('SSRadarPlayerX'), $state('SSRadarRadiusCm')), $index['originCellX']), $i(0))),
-        $set('SSRadarMaxCol', $math('Min', $floorCell($math('Add_FloatFloat', $state('SSRadarPlayerX'), $state('SSRadarRadiusCm')), $index['originCellX']), $i($index['width'] - 1))),
-        $set('SSRadarMinRow', $math('Max', $floorCell($math('Subtract_FloatFloat', $state('SSRadarPlayerY'), $state('SSRadarRadiusCm')), $index['originCellY']), $i(0))),
-        $set('SSRadarMaxRow', $math('Min', $floorCell($math('Add_FloatFloat', $state('SSRadarPlayerY'), $state('SSRadarRadiusCm')), $index['originCellY']), $i($index['height'] - 1))),
+        $set('SSRadarMinCol', $math('Max', $floorCell($math('Subtract_FloatFloat', $state('SSRadarPlayerX'), $scanReach()), $index['originCellX']), $i(0))),
+        $set('SSRadarMaxCol', $math('Min', $floorCell($math('Add_FloatFloat', $state('SSRadarPlayerX'), $scanReach()), $index['originCellX']), $i($index['width'] - 1))),
+        $set('SSRadarMinRow', $math('Max', $floorCell($math('Subtract_FloatFloat', $state('SSRadarPlayerY'), $scanReach()), $index['originCellY']), $i(0))),
+        $set('SSRadarMaxRow', $math('Min', $floorCell($math('Add_FloatFloat', $state('SSRadarPlayerY'), $scanReach()), $index['originCellY']), $i($index['height'] - 1))),
         $setBool('SSRadarDirty', $bool(false)), $setBool('SSRadarScanActive', $bool(true)),
         // No row is loaded yet: SSRadarScan advances to the first selected type, in type order.
         $set('SSRadarRow', $math('Add_IntInt', $state('SSRadarMaxRow'), $i(1))), $set('SSRadarCursor', $i(0)), $set('SSRadarEnd', $i(0)), $set('SSRadarScanType', $i(-1)),
@@ -1061,7 +1181,13 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $let('MarkerLoc', $b->method($l('Egg'), 'Actor', 'K2_GetActorLocation', [], FilterPointer($fn, 'MarkerLoc'))),
         ...$place('Beacon', 'SSRadarBeacon', 'SSRadarBeaconArrow', 'SSRadarBeaconDistance'),
         ['label' => 'HideBeacon'], $visible('SSRadarBeacon', 1), $visible('SSRadarBeaconArrow', 1), $visible('SSRadarBeaconDistance', 1),
-        ['label' => 'NextBeacon']];
+        ['label' => 'NextBeacon'],
+        // A held Sightseer photo: the spot it is solved from, shown like a map marker.
+        $unless($math('Greater_IntInt', $state('SSRadarSightId'), $i(0)), 'HideSight'),
+        $let('MarkerLoc', $math('MakeVector', $state('SSRadarSightX'), $state('SSRadarSightY'), $state('SSRadarSightZ'))),
+        ...$place('Sight', 'SSRadarSight', 'SSRadarSightArrow', 'SSRadarSightDistance'),
+        ['label' => 'HideSight'], $visible('SSRadarSight', 1), $visible('SSRadarSightArrow', 1), $visible('SSRadarSightDistance', 1),
+        ['label' => 'NextSight']];
     $b->define('SSRadarRenderMarkers', [], ['Controller' => 'Object', 'State' => 'Object', 'Social' => 'Object', 'Egg' => 'Object', 'Ping' => 'Struct', 'MarkerLoc' => 'Struct',
         'Count' => 'Int', 'Index' => 'Int', 'Meters' => 'Int', 'Tenths' => 'Int', 'Sin' => 'Float', 'Cos' => 'Float', 'DX' => 'Float', 'DY' => 'Float',
         'RightCm' => 'Float', 'DownCm' => 'Float', 'Distance' => 'Float', 'UnitX' => 'Float', 'UnitY' => 'Float', 'DZ' => 'Float', 'LabelCm' => 'Float'], $markers);

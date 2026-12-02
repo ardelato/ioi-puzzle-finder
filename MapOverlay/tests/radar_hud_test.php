@@ -179,8 +179,8 @@ $eachCall($markerFunction->ScriptBytecode, static function (string $name, object
             && $up->Parameters[0]->Variable->New->Path === ['UnitY'] && $up->Parameters[1]->Value === -1.0, 'The rim arrow angle must be DegAtan2(UnitX, -UnitY).');
     }
 });
-// Eight marker slots plus the return beacon, which is found as an actor rather than a ping.
-CheckRadarHud(($markerCalls['EqualEqual_ByteByte'] ?? 0) === 8 && ($markerCalls['Array_Get'] ?? 0) === 9 && ($markerCalls['SetRenderTransformAngle'] ?? 0) === 9 && ($markerCalls['DegAtan2'] ?? 0) === 9,
+// Eight marker slots, the return beacon (found as an actor rather than a ping) and a held Sightseer photo's solve spot.
+CheckRadarHud(($markerCalls['EqualEqual_ByteByte'] ?? 0) === 8 && ($markerCalls['Array_Get'] ?? 0) === 9 && ($markerCalls['SetRenderTransformAngle'] ?? 0) === 10 && ($markerCalls['DegAtan2'] ?? 0) === 10,
     'Every marker slot must filter by ping type and point its rim arrow.');
 // The return beacon: the player's PersonalTeleportEgg actor, drawn with its map pin's icon.
 CheckRadarHud($outerName($importNamed('PersonalTeleportEgg', 'Class')) === '/Script/IslandsofInsight' && ($markerCalls['GetAllActorsOfClass'] ?? 0) === 1 && ($markerCalls['K2_GetActorLocation'] ?? 0) === 1,
@@ -319,6 +319,54 @@ CheckRadarHud($calls('SSRadarUpdate', 'SSRadarRefreshSites') && $calls('SSRadarS
 // With the compass switched off its update refreshes nothing, so the open map must drive every refresh itself.
 CheckRadarHud($calls('SSRadarMapRefresh', 'SSRadarRefreshSites') && $calls('SSRadarMapRefresh', 'SSRadarRefreshAvailability') && $calls('SSRadarMapRefresh', 'SSRadarRefreshPentadFocus'),
     'The map refresh must refresh sites, daily availability and Pentad focus without the compass.');
+// Sightseers: the pin marks the photo, the compass follows the live photo, and a held photo shows only where it is solved from.
+$sightPoint = static fn(string $id, int $pid, int $zone = 0): array => ['actorName' => $id, 'ptype' => 'viewfinder', 'group' => $zone > 0 ? 'hub' : 'static', 'pid' => $pid,
+    'hubAvailabilityZone' => $zone, 'x' => 100, 'y' => 0, 'z' => 0, 'tags' => ['SaveStats.Type.viewfinder']];
+$sightIndex = BuildRadarIndex([$sightPoint('A', 40), $sightPoint('B', 41, 2), $radarPoint('C', 'hiddenCube', 5, 5)]);
+[$sightRadar] = BuildRadarWidget($radarBase, $sightIndex);
+AssertNoContextCallArguments($sightRadar, 'Sightseer radar widget');
+$sightDefaults = array_column($sightRadar->Exports[1]->Data, null, 'Name');
+$sightValues = static fn(string $name): array => array_column($sightDefaults[$name]->Value, 'Value');
+$sightSlot = static fn(int $pid): int => array_search($pid, $sightIndex['puzzleIds'], true);
+CheckRadarHud(count($sightValues('SSRadarSightPointById')) === 42 && $sightValues('SSRadarSightPointById')[40] === $sightSlot(40) + 1 && $sightValues('SSRadarSightPointById')[41] === $sightSlot(41) + 1
+    && $sightValues('SSRadarSightPointById')[39] === 0, 'Each Sightseer must be found by its puzzle ID.');
+CheckRadarHud($sightValues('SSRadarSightLocated')[$sightSlot(40)] === 1 && $sightValues('SSRadarSightLocated')[$sightSlot(41)] === 0
+    && $sightValues('SSRadarSightLocatedStart') === $sightValues('SSRadarSightLocated') && $sightDefaults['SSRadarSightId']->Value === 0,
+    'A static Sightseer\'s photo spot is known from the start; a daily one\'s only once the game is seen to hold it.');
+$sightFunctions = $sightIndices = [];
+foreach ($sightRadar->Exports as $n => $export) { if (str_contains($export->{'$type'} ?? '', 'FunctionExport')) { $sightFunctions[$export->ObjectName] = $export; $sightIndices[$export->ObjectName] = $n + 1; } }
+$sightCode = static fn(string $fn): string => json_encode($sightFunctions[$fn]->ScriptBytecode, JSON_THROW_ON_ERROR);
+$sightCalls = static fn(string $caller, string $callee): bool => str_contains($sightCode($caller), '"StackNode":' . $sightIndices[$callee] . ',');
+$sightResult = static fn(string $fn): string => array_column($sightFunctions[$fn]->LoadedProperties, null, 'Name')['ReturnValue']->SerializedType;
+CheckRadarHud($sightResult('SSRadarSightState') === 'IntProperty' && $sightResult('SSRadarSightCoord') === 'FloatProperty', 'The map asks a Sightseer pin\'s state as an Int and its coordinates as Floats.');
+// Each generated function may only name its own parameters and locals.
+foreach (['SSRadarRefreshSight', 'SSRadarSightState', 'SSRadarSightCoord'] as $name) {
+    $own = $sightIndices[$name];
+    $walkOwners = static function (mixed $value) use (&$walkOwners, $own, $name): void {
+        if (is_object($value)) {
+            $owner = $value->ResolvedOwner ?? null;
+            if (is_int($owner) && $owner > 1) { CheckRadarHud($owner === $own, "{$name} names a variable of another function."); }
+            foreach ((array)$value as $child) { $walkOwners($child); }
+        } elseif (is_array($value)) { foreach ($value as $child) { $walkOwners($child); } }
+    };
+    $walkOwners($sightFunctions[$name]->ScriptBytecode);
+}
+CheckRadarHud($sightCalls('SSRadarRefreshPentadFocus', 'SSRadarRefreshSight'), 'Whatever keeps the Pentad focus fresh must keep the held Sightseer fresh.');
+foreach (['"activeViewfinder"', '"KrakenId"', '"SSRadarSightId"', '"SSRadarSightX"', '"SSRadarMapProgressDirty"', '"SSRadarRevision"'] as $needle) {
+    CheckRadarHud(str_contains($sightCode('SSRadarRefreshSight'), $needle), 'The held Sightseer refresh must use ' . $needle . '.');
+}
+foreach (['"ViewfinderImage"', '"SSRadarSightPointById"', '"SSRadarSightLocated"', '"SSRadarSightMoved"', '"SSRadarSightLocatedStart"'] as $needle) {
+    CheckRadarHud(str_contains($sightCode('SSRadarRefreshSites'), $needle), 'The spawned-puzzle pass must follow Sightseer photos through ' . $needle . '.');
+}
+CheckRadarHud(str_contains($sightCode('SSRadarMatchesPentadFocus'), '"SSRadarSightLocated"') && str_contains($sightCode('SSRadarMatchesPentadFocus'), '"SSRadarSightId"')
+    && $sightCalls('SSRadarScan', 'SSRadarMatchesPentadFocus') && $sightCalls('SSRadarIsPointShown', 'SSRadarMatchesPentadFocus'),
+    'The compass must hide Sightseers while a photo is held or a photo\'s spot is unknown.');
+CheckRadarHud(str_contains($sightCode('SSRadarStartScan'), '"Value":' . OverlayTypeBit('viewfinder')) , 'With Sightseer ticked the search must reach one more cell.');
+CheckRadarHud(str_contains($sightCode('SSRadarRenderMarkers'), '"SSRadarSightId"') && str_contains($sightCode('SSRadarRenderMarkers'), '"SSRadarSightArrow"'), 'A held photo\'s solve spot must draw like a map marker.');
+$sightExports = array_column($sightRadar->Exports, null, 'ObjectName');
+foreach (['SSRadarSight', 'SSRadarSightArrow', 'SSRadarSightDistance'] as $name) {
+    CheckRadarHud(isset($sightExports[$name]) && array_column($sightExports[$name]->Data, 'Value', 'Name')['Visibility'] === 'ESlateVisibility::Collapsed', "{$name} must exist and start collapsed.");
+}
 // Shown pins survive a new search: update prunes them through the same check render draws with.
 CheckRadarHud($calls('SSRadarRender', 'SSRadarIsPointShown') && $calls('SSRadarPruneDisplay', 'SSRadarIsPointShown') && $calls('SSRadarUpdate', 'SSRadarPruneDisplay')
     && $calls('SSRadarIsPointShown', 'SSRadarIsSolved') && $calls('SSRadarIsPointShown', 'SSRadarIsPuzzleAvailable') && $calls('SSRadarIsPointShown', 'SSRadarMatchesPentadFocus'),
