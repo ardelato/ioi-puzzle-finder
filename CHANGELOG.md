@@ -8,8 +8,8 @@
   tick single types. A type in several categories is listed under each and
   shares one tick, and a category with only some types ticked shows a
   half-filled tick. Types in no category are under Other. The search box
-  matches category names too, and a new **All** beside **Clear** ticks
-  every type.
+  matches category names too. A new **All** button beside **Clear** ticks
+  every type; with a search typed, both act only on the types listed.
 - With the compass switched off, daily puzzles at random spots (Logic Grid,
   Match Three, Phasic Dial and the like) show on the map and count in the
   Puzzles tab again. They only appeared while the compass was on; with it

@@ -154,6 +154,14 @@ try {
         CheckFilter(str_contains(json_encode($exports[$action]->ScriptBytecode, JSON_THROW_ON_ERROR), '"StackNode":' . $functionIndex($setter) . ',')
             && str_contains(json_encode($exports[$setter]->ScriptBytecode, JSON_THROW_ON_ERROR), '"StackNode":' . $functionIndex('SSOverlaySyncTypeChecks') . ','), 'All and Clear must set every type and redraw the ticks.');
     }
+    foreach (['SSOverlayTickTypes', 'SSOverlayClearTypes'] as $setter) {
+        $setterCode = json_encode($exports[$setter]->ScriptBytecode, JSON_THROW_ON_ERROR);
+        CheckFilter(str_contains($setterCode, '"Path":["SSOverlaySearch"]') && str_contains($setterCode, '"Value":"Airborne"') && str_contains($setterCode, '"Value":"Matchbox"'),
+            'All and Clear must act only on the types the search leaves.');
+    }
+    foreach (['SSOverlayButtonAll', 'SSOverlayButtonNone'] as $button) {
+        CheckFilter((array_column($exports[$button]->Data, null, 'Name')['WidgetStyle']->StructType ?? null) === 'ButtonStyle', 'All and Clear must be framed buttons.');
+    }
     CheckFilter(($rowBindings['SSOverlayButtonAll'] ?? null) === 'SSOverlayTypesAll' && str_contains(json_encode($exports['OnInitialized']->ScriptBytecode, JSON_THROW_ON_ERROR), '"StackNode":' . $functionIndex('SSOverlaySyncTypeChecks') . ','),
         'The All button must be bound, and a fresh map must draw saved ticks.');
     $zoneIndex = array_search($exports['SSOverlayRefreshZone'], $generated->Exports, true) + 1;

@@ -169,7 +169,8 @@ The map legend in the lower right has three tabs: **Legend** (the game's own),
   and it changes in the others. A half-filled tick on a category means some
   of its types are ticked. Types in no category sit under **Other**.
 - Type in the search box to narrow the list by type or category name;
-  **All** ticks every type and **Clear** unticks everything.
+  the **All** and **Clear** buttons tick or untick every type, or only the
+  ones listed while a search is typed.
 - **Hide completed** removes finished types from the list. Ticked types stay so
   you can untick them. A type with nothing left right now counts as completed;
   it comes back by itself when a daily rotation brings more.
