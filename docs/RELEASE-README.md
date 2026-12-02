@@ -37,7 +37,9 @@ The map legend has three tabs: **Legend** (the game's own), **Puzzles** and
 map, with how many puzzles are *left* in each. Tick a category to pin every type
 in it, or open it with its arrow and tick single types; hover a pin for its name
 and ID. Use the search box, **All**, **Clear** and **Hide completed** to manage
-the list.
+the list. The game draws its own map icons over pins: switch on **Hide
+landmarks** to take them off the map so every pin shows, and off again to fast
+travel from a Great Pearl.
 
 Leave **Show puzzle compass** on (Compass tab) and close the map to see the ticked
 types on the compass in the lower-left corner. Your custom map markers and
@@ -64,7 +66,8 @@ puzzle. Up/down carets mark points more than 10 metres above or below you.
 Solved puzzle pins disappear from both views using live progress. Matchbox
 pairs disappear together. An active Hidden Pentad focuses the compass on its
 remaining relics. A Sightseer pin marks the photo to pick up; while you hold a
-photo, only the spot it's solved from shows, on the map and on the compass. **Show daily puzzles** (Puzzles tab, on to start with) pins
+photo, the compass shows only the spot it's solved from (opening the map puts
+the photo back). **Show daily puzzles** (Puzzles tab, on to start with) pins
 the puzzles the game rotates on a daily timer, in teal, only while one is out
 and you haven't solved it; ones that land on a random spot, such as Logic Grids,
 appear a few seconds after the compass finds them. The Skydrops and Armillary

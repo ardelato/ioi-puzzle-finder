@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-01)
 
 - The Puzzles tab now lists the players' puzzle categories (Wall Slabs,
   Airborne, Puzzle Box and the rest) in place of one long list of types.
@@ -14,10 +14,11 @@
   it's solved from. A daily Sightseer's photo sits somewhere new each time
   you start the game, up to 180 metres from the old pin, which is why
   walking to a daily Sightseer pin often found nothing. Once you hold a
-  photo, the other Sightseer pins step aside and the map and compass show
-  where that photo is solved from; on the compass it shows like your custom
-  map markers, as a gold arrow on the rim with its distance when it's out
-  of range. Put the photo away or solve it and the pickups are back.
+  photo, the other Sightseer pins leave the compass and it shows where that
+  photo is solved from, like your custom map markers: a gold arrow on the
+  rim with its distance when it's out of range. Put the photo away or solve
+  it and the pickups are back. The game puts the photo back when you open
+  the map, so the map shows pickups only.
 - Skydrops and Armillary Rings the game puts out at random spots now have
   pins. The addon only knew the ones that never move, so most sky orbs and
   many rings you could see in the world had no pin on the map or compass.
