@@ -181,6 +181,12 @@ $unlisted = [Entry(70, 'static', 'logicGrid', [$near]), Entry(71, 'internal', 'd
 $unlisted[0]->zoneIndex = '4'; $unlisted[1]->zoneIndex = '7'; $unlisted[2]->zoneIndex = '7';
 Check(BuildOverlayData($unlisted, [], [70, 72], [])['markers']->{72}['zoneIndex'] === 4,
     'Entries of a type the map does not show must not lend their zone.');
+$loreZoned = [Entry(60, 'static', 'logicGrid', [$near]), Entry(61, 'static', 'loreFragment', [$near]), Entry(62, 'static', 'loreFragment', [$far]), Entry(63, 'mystery', 'logicGrid', [$far])];
+$loreZoned[0]->zoneIndex = '3'; $loreZoned[1]->zoneIndex = '7'; $loreZoned[2]->zoneIndex = '7'; $loreZoned[3]->zoneIndex = '7';
+$loreMarkers = BuildOverlayData($loreZoned, [], [60, 61, 62, 63], [])['markers'];
+Check($loreMarkers->{61}['zoneIndex'] === 3 && $loreMarkers->{62}['zoneIndex'] === 3 && $loreMarkers->{62}['zoneInferredFrom'] === 60
+    && $loreMarkers->{63}['zoneIndex'] === 3,
+    'Lore Fragments must take the zone of the nearest puzzle with a zone of its own, and never lend their placeholder zone to a Mystery.');
 Check(count((array)BuildFixedMarkers([], [])) === 0, 'An empty marker set must remain an object.');
 try {
     BuildFixedMarkers([Entry(1, 'static', 'logicGrid', [$point]), Entry(1, 'static', 'logicGrid', [$point])], []);
