@@ -37,7 +37,9 @@ The map legend has three tabs: **Legend** (the game's own), **Puzzles** and
 map, with how many puzzles are *left* in each. Tick a category to pin every type
 in it, or open it with its arrow and tick single types; hover a pin for its name
 and ID. Use the search box, **All**, **Clear** and **Hide completed** to manage
-the list.
+the list. The game draws its own map icons over pins: switch on **Hide
+landmarks** to take them off the map so every pin shows, and off again to fast
+travel from a Great Pearl.
 
 Leave **Show puzzle compass** on (Compass tab) and close the map to see the ticked
 types on the compass in the lower-left corner. Your custom map markers and

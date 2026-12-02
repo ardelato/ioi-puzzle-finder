@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-01)
 
 - The Puzzles tab now lists the players' puzzle categories (Wall Slabs,
   Airborne, Puzzle Box and the rest) in place of one long list of types.
