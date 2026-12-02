@@ -1062,6 +1062,19 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $asset->Exports[$typesHeader - 1]->Data[0]->Value[] = OverlayProperty('Object', '0', $slot);
         $asset->Exports[$child - 1]->Data[] = OverlayProperty('Object', 'Slot', $slot);
     };
+    // The header's arrow is a row arrow for the whole list: down while any listed category is
+    // open (a click shuts them all), right when none is (a click opens them all).
+    $allArrow = $appendWidget('Button', 'SSOverlayCatsArrow', $treeIndex, [OverlayProperty('Bool', 'bIsVariable', 1), $color('BackgroundColor', 0, 0, 0, 0)]);
+    $allShut = $appendWidget('Image', 'SSOverlayCatsArrow_Shut', $treeIndex, [OverlayProperty('Bool', 'bIsVariable', 1), $arrowBrush('SSArrowRt')]);
+    $allOpen = $appendWidget('Image', 'SSOverlayCatsArrow_Open', $treeIndex, [OverlayProperty('Bool', 'bIsVariable', 1), $arrowBrush('SSArrowDn'), FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed')]);
+    $allArrowBox = $lineBox('SSOverlayCatsArrow_Box', [[$allShut, false], [$allOpen, false]]);
+    $allArrowSlot = $appendWidget('ButtonSlot', 'SSOverlayCatsArrow_Content', $allArrow, [OverlayProperty('Object', 'Parent', $allArrow), OverlayProperty('Object', 'Content', $allArrowBox), $margin('Padding', 0, 4, 2, 4)]);
+    $asset->Exports[$allArrow - 1]->Data[] = FilterArray('Slots', [$allArrowSlot]);
+    $asset->Exports[$allArrowBox - 1]->Data[] = OverlayProperty('Object', 'Slot', $allArrowSlot);
+    foreach (['' => 'Button', '_Shut' => 'Image', '_Open' => 'Image'] as $suffix => $type) { $variable('SSOverlayCatsArrow' . $suffix, $type); }
+    $class->LoadedProperties[] = FilterField($boolTemplate, 'SSOverlayCatsAnyOpen');
+    $default->Data[] = OverlayProperty('Bool', 'SSOverlayCatsAnyOpen', 0);
+    $headerSlot($allArrow);
     $headerSlot($text('SSOverlayTypesLabel', 'CATEGORIES', 12, [], false, $gold()));
     $headerSlot($rule('SSOverlayTypesRule'), true, 8);
     $buttons = [];
@@ -1450,6 +1463,8 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     // A category lists while any of its types is here; its types show while it is open. A search
     // opens every category it leaves and matches a type's name or its category's, hiding ticked
     // types too (players read a ticked row that ignores the search as the search not working).
+    $anyOpen = static fn(): object => FilterVariable($classIndex, 'SSOverlayCatsAnyOpen', true);
+    $zoneCode[] = FilterExpr('LetBool', ['VariableExpression' => $anyOpen(), 'AssignmentExpression' => FilterExpr('False')]);
     foreach ($categories as $categoryKey => $category) {
         $name = 'SSOverlayCat_' . $categoryKey;
         $open = static fn(): object => FilterCall($native['BooleanOR'], [FilterVariable($classIndex, $name . '_IsOpen', true), FilterCall($native['Not_PreBool'], [$zl('Empty')])]);
@@ -1475,8 +1490,16 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             $zbool('Shown', $open()),
             FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Shut_' . $categoryKey, 'BooleanExpression' => $zl('Shown')]),
             $show($name . '_Open', 0), $show($name . '_Shut', 1), FilterExpr('Jump', ['CodeOffset' => 0, '__target' => 'NextCat_' . $categoryKey]),
-            ['label' => 'Shut_' . $categoryKey], $show($name . '_Open', 1), $show($name . '_Shut', 0), ['label' => 'NextCat_' . $categoryKey]);
+            ['label' => 'Shut_' . $categoryKey], $show($name . '_Open', 1), $show($name . '_Shut', 0), ['label' => 'NextCat_' . $categoryKey],
+            // Only categories listed here count: one left open in another zone isn't on screen.
+            // One a search holds open counts, so a click then shuts what clearing it would leave open.
+            FilterExpr('LetBool', ['VariableExpression' => $anyOpen(), 'AssignmentExpression' => FilterCall($native['BooleanOR'], [$anyOpen(),
+                FilterCall($native['BooleanAND'], [$zl('Any'), $zl('Shown')])])]));
     }
+    array_push($zoneCode,
+        FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'AllShut', 'BooleanExpression' => $anyOpen()]),
+        $show('SSOverlayCatsArrow_Open', 0), $show('SSOverlayCatsArrow_Shut', 1), FilterExpr('Jump', ['CodeOffset' => 0, '__target' => 'AllArrowDone']),
+        ['label' => 'AllShut'], $show('SSOverlayCatsArrow_Open', 1), $show('SSOverlayCatsArrow_Shut', 0), ['label' => 'AllArrowDone']);
     $zoneLocals = [FilterField($intTemplate, 'ZoneIndex'), FilterField($intTemplate, 'NewZone'), FilterField($boolTemplate, 'Changed'), FilterField($intTemplate, 'ZoneNumber'),
         FilterField($intTemplate, 'CountZone'), FilterField($intTemplate, 'TotalCount'), FilterField($intTemplate, 'LeftCount'), FilterField($boolTemplate, 'CountsValid'), FilterField($boolTemplate, 'Done'),
         ...array_map(static fn(string $name): object => FilterField($boolTemplate, $name), ['Empty', 'CatHit', 'Any', 'Shown'])];
@@ -1508,6 +1531,16 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             FilterCall($zoneFunction, [], 'LocalFinalFunction'), ...FilterReturn()]);
         $bindClick('SSOverlayCat_' . $categoryKey . '_Arrow', 'SSOverlayCatToggle_' . $categoryKey);
     }
+    // The header arrow shuts every category while it points down, and opens them all otherwise.
+    // Ticks don't change.
+    $setAllOpen = static fn(bool $on): array => array_map(static fn(string $categoryKey): object => FilterExpr('LetBool', [
+        'VariableExpression' => FilterVariable($classIndex, 'SSOverlayCat_' . $categoryKey . '_IsOpen', true), 'AssignmentExpression' => FilterExpr($on ? 'True' : 'False')]), array_keys($categories));
+    $addFunction('SSOverlayCatsToggle', [], FilterCompileCode([
+        FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'OpenAll', 'BooleanExpression' => $anyOpen()]),
+        ...$setAllOpen(false), FilterExpr('Jump', ['CodeOffset' => 0, '__target' => 'Redraw']),
+        ['label' => 'OpenAll'], ...$setAllOpen(true),
+        ['label' => 'Redraw'], FilterCall($zoneFunction, [], 'LocalFinalFunction'), ...FilterReturn()]));
+    $bindClick('SSOverlayCatsArrow', 'SSOverlayCatsToggle');
     // Per-zone counts are computed by the long-lived radar (fixed puzzles plus live Hub puzzles)
     // and shown as "solved / total"; the map only requests and displays them.
     $countsFunction = count($asset->Exports) + 1;
@@ -1775,7 +1808,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     foreach ($filters as $filter) { $asset->NameMap[] = $filter['tag']; $asset->NameMap[] = $filter['state']; }
     foreach ($typeFilters as $filter) { array_push($asset->NameMap, 'Here_' . $filter['key'], 'Hit_' . $filter['key']); }
     foreach (array_keys($categories) as $categoryKey) { array_push($asset->NameMap, 'SSOverlayCat_' . $categoryKey . '_IsOpen', 'Sum_' . $categoryKey); }
-    array_push($asset->NameMap, 'All', 'Any', 'Empty', 'CatHit', 'Shown', 'UndeterminedImage', 'UndeterminedHoveredImage', 'UndeterminedPressedImage');
+    array_push($asset->NameMap, 'SSOverlayCatsAnyOpen', 'All', 'Any', 'Empty', 'CatHit', 'Shown', 'UndeterminedImage', 'UndeterminedHoveredImage', 'UndeterminedPressedImage');
     $asset->NameMap = array_values(array_unique(array_merge($asset->NameMap, ['SaveStatsOverlay', 'SaveStats.Source.static', 'SaveStats.Source.hub', 'Index', 'bIsChecked',
         'Marker', 'VisibleOnMap', 'OnCheckStateChanged', 'ECheckBoxState', 'ECheckBoxState::Checked', 'ECheckBoxState::Unchecked',
         'CheckedState', 'ScrollBox', 'ScrollBoxSlot', 'ConsumeMouseWheel', 'EConsumeMouseWheel', 'EConsumeMouseWheel::Always', 'PanelSlot', 'CheckBox', 'ZOrder', 'BrushColor', 'AutoWrapText', 'EVerticalAlignment::VAlign_Center',

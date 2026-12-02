@@ -67,7 +67,7 @@ try {
     $details = json_decode(file_get_contents($manifest), false, 512, JSON_THROW_ON_ERROR);
     $generatedText = file_get_contents($output);
     CheckFilter(str_contains($generatedText, 'SSRadarIsSiteLive') && str_contains($generatedText, 'Show daily puzzles') && !str_contains($generatedText, 'Show possible sites'), 'Map site markers must ask the radar whether a random-spot puzzle stands on them.');
-    CheckFilter(count($details->functionNames) === 105 && count($details->checkboxNames) === 78, 'Filter manifest lost functions or controls.');
+    CheckFilter(count($details->functionNames) === 106 && count($details->checkboxNames) === 78, 'Filter manifest lost functions or controls.');
     // The return beacon: a hidden Great Pearl whose own marker is the beacon's pin.
     $generatedExports = array_column($generated->Exports, null, 'ObjectName');
     $generatedImport = static function (string $name) use ($generated): ?object {
@@ -151,6 +151,16 @@ try {
                 && str_contains($categoryCounts, '"Path":["SSOverlayCount_' . $row . '"]'), 'Every row of a type must show its tick, follow the zone and show its count.');
         }
     }
+    // The header arrow opens or shuts every category at once and never touches a tick.
+    $catsToggle = json_encode($exports['SSOverlayCatsToggle']->ScriptBytecode, JSON_THROW_ON_ERROR);
+    CheckFilter(($rowBindings['SSOverlayCatsArrow'] ?? null) === 'SSOverlayCatsToggle' && str_contains($catsToggle, '"Path":["SSOverlayCatsAnyOpen"]')
+        && str_contains($catsToggle, '"StackNode":' . $functionIndex('SSOverlayRefreshZone') . ',') && !str_contains($catsToggle, 'SSOverlayType_')
+        && !str_contains($catsToggle, '"StackNode":' . $functionIndex('SSOverlaySyncTypeChecks') . ','), 'The header arrow must open or shut the categories, redraw the rows and leave ticks alone.');
+    foreach (array_keys($categories) as $categoryKey) {
+        CheckFilter(substr_count($catsToggle, '"Path":["SSOverlayCat_' . $categoryKey . '_IsOpen"]') === 2, 'The header arrow must open and shut every category.');
+    }
+    CheckFilter(str_contains($zoneRows, '"Path":["SSOverlayCatsAnyOpen"]') && str_contains($zoneRows, '"Path":["SSOverlayCatsArrow_Open"]') && str_contains($zoneRows, '"Path":["SSOverlayCatsArrow_Shut"]'),
+        'The header arrow must point down while a listed category is open.');
     $listedKeys = array_keys($listed);
     $typeKeys = $details->typeKeys;
     sort($listedKeys);
@@ -380,7 +390,7 @@ try {
     CheckFilter($rowOwner('SSOverlayCheck_radar_enabled_Row') === 'SSOverlayRadarList' && $rowOwner('SSOverlayRadarRangeRow') === 'SSOverlayRadarList'
         && $rowOwner('SSOverlayRadarList') === 'SSOverlayRadarPanel' && $generated->Imports[-1 - $exports['SSOverlayRadarPanel']->ClassIndex]->ObjectName === 'ScrollBox'
         && $rowOwner('SSOverlayKeyRowToggle') === 'SSOverlayRadarList'
-        && $rowOwner('SSOverlayCheck_source_spawn_Row') === 'SSOverlayPuzzleLayout' && $rowOwner('SSOverlayButtonNone') === 'SSOverlayTypesHeader' && $rowOwner('SSOverlayScroll') === 'SSOverlayPuzzleLayout' && $rowOwner('SSOverlayCheck_type_matchbox') === 'SSOverlayCheck_type_matchbox_Line' && $rowOwner('SSOverlayCheck_type_matchbox_Line') === 'SSOverlayList' && $rowOwner('SSOverlayCount_matchbox') === 'SSOverlayCheck_type_matchbox_Line', 'Radar settings belong to the Radar tab, puzzle controls to the Puzzles tab.');
+        && $rowOwner('SSOverlayCheck_source_spawn_Row') === 'SSOverlayPuzzleLayout' && $rowOwner('SSOverlayButtonNone') === 'SSOverlayTypesHeader' && $rowOwner('SSOverlayCatsArrow') === 'SSOverlayTypesHeader' && $rowOwner('SSOverlayScroll') === 'SSOverlayPuzzleLayout' && $rowOwner('SSOverlayCheck_type_matchbox') === 'SSOverlayCheck_type_matchbox_Line' && $rowOwner('SSOverlayCheck_type_matchbox_Line') === 'SSOverlayList' && $rowOwner('SSOverlayCount_matchbox') === 'SSOverlayCheck_type_matchbox_Line', 'Radar settings belong to the Radar tab, puzzle controls to the Puzzles tab.');
     $checkWheel = static function (object $widget): void {
         $exports = array_column($widget->Exports, null, 'ObjectName');
         $properties = array_column($exports['SSOverlayScroll']->Data, null, 'Name');

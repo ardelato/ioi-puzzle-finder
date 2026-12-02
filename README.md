@@ -190,6 +190,8 @@ The map legend in the lower right has three tabs: **Legend** (the game's own),
   categories is listed under each and has one tick: change it in one place
   and it changes in the others. A half-filled tick on a category means some
   of its types are ticked. Types in no category sit under **Other**.
+- The arrow beside **CATEGORIES** closes every open category at once, or
+  opens them all when none is open. It doesn't change any tick.
 - Type in the search box to narrow the list by type or category name;
   the **All** and **Clear** buttons tick or untick every type, or only the
   ones the search matches while one is typed.
