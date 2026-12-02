@@ -62,7 +62,8 @@ puzzle. Up/down carets mark points more than 10 metres above or below you.
 
 Solved puzzle pins disappear from both views using live progress. Matchbox
 pairs disappear together. An active Hidden Pentad focuses the compass on its
-remaining relics. **Show daily puzzles** (Puzzles tab, on to start with) pins
+remaining relics. A Sightseer pin marks the photo to pick up; while you hold a
+photo, only the spot it's solved from shows, on the map and on the compass. **Show daily puzzles** (Puzzles tab, on to start with) pins
 the puzzles the game rotates on a daily timer, in teal, only while one is out
 and you haven't solved it; ones that land on a random spot, such as Logic Grids,
 appear a few seconds after the compass finds them. Switch it off to see and

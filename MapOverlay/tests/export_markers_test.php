@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/markers.php';
+require_once dirname(__DIR__) . '/sightseer_metadata.php';
 
 function Check(bool $condition, string $message): void
 {
@@ -78,7 +79,23 @@ Check($markers[9]['locations'][1]['label'] === 'Box 2 of 2', 'Pair labels must d
 Check(count($markers[10]['locations']) === 6 && $markers[10]['locations'][0]['role'] === 'pillar' && $markers[10]['locations'][5]['role'] === 'object', 'Pentads must retain pillar and five objects.');
 Check($markers[11]['geometry'] === 'route' && count($markers[11]['locations']) === 1 && count($markers[11]['routePoints']) === 3, 'Routes must retain points while rendering one anchor.');
 Check($markers[11]['locations'][0]['role'] === 'start' && $markers[12]['locations'][0]['role'] === 'courseAnchor', 'Flow Orbs anchors must not claim to be the start.');
-Check($markers[13]['locations'][0]['role'] === 'viewpoint' && str_contains($markers[13]['locations'][0]['label'], 'pickup location varies'), 'Sightseers must identify viewpoint semantics.');
+Check($markers[13]['locations'][0]['role'] === 'pickup' && $markers[13]['locations'][0]['label'] === 'Photo pickup', 'A Sightseer pin must say it marks the photo pickup.');
+$sightDatabase = static function (array $records): object {
+    $values = [];
+    foreach ($records as $pid => $raw) { $values[] = [(object)['Value' => (int)$pid], (object)['Value' => json_encode($raw + ['PuzzleType' => 'viewfinder', 'KID' => $pid], JSON_THROW_ON_ERROR)]]; }
+    return (object)['Exports' => [(object)['Data' => [(object)['Name' => 'krakenIDToWorldPuzzleData', 'Value' => $values]]]]];
+};
+$sightData = BuildOverlayData([Entry(20, 'static', 'viewfinder', [$point]), Entry(21, 'static', 'viewfinder', [$point]), Entry(13, 'hub', 'viewfinder', [$point])], [], [20, 21], [13]);
+$sight = EnrichOverlaySightseerMetadata($sightData, $sightDatabase([
+    20 => ['ManualPlacement' => true, 'SpawnTransform' => '5,6,7|0,0,0|1,1,1'],
+    21 => ['ManualPlacement' => true, 'SpawnTransform' => 'broken'],
+    13 => ['ManualPlacement' => false, 'SpawnTransform' => '1,2,3|0,0,0|1,1,1'],
+]));
+$sightMarkers = (array)$sight['markers'];
+Check($sightMarkers[20]['x'] === 5.0 && $sightMarkers[20]['locations'][0]['y'] === 6.0 && $sightMarkers[20]['locations'][0]['z'] === 7.0, 'A static Sightseer pin must move to its photo pickup.');
+Check($sightMarkers[21]['x'] === 10.5 && $sightMarkers[13]['x'] === 10.5, 'A Sightseer without a hand-placed pickup must keep its position.');
+Check($sight['sightseerPickupCoverage'] === ['static' => 2, 'staticWithPickup' => 1, 'daily' => 1], 'Sightseer pickup coverage must count static and daily ones apart.');
+Check((array)EnrichOverlaySightseerMetadata($sightData)['markers'] == (array)$sightData['markers'], 'Without the native database no Sightseer pin moves.');
 Check($markers[2]['group'] === 'hub' && $markers[9]['group'] === 'static' && $markers[9]['iconKey'] === 'matchbox', 'Source and type identity must remain separate.');
 Check($unlocated[3]['reason'] === 'dynamic_location_not_in_metadata' && $unlocated[6]['reason'] === 'missing_coordinates', 'Missing coordinate reasons must distinguish dynamic and static.');
 Check($unlocated[7]['reason'] === 'invalid_coordinates' && $unlocated[16]['reason'] === 'invalid_location_count' && $unlocated[15]['reason'] === 'missing_metadata', 'Invalid/missing metadata must stay explicitly counted.');

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Sightseer pins now mark the photo you pick up to start one, not the spot
+  it's solved from. A daily Sightseer's photo sits somewhere new each time
+  you start the game, up to 180 metres from the old pin, which is why
+  walking to a daily Sightseer pin often found nothing. Once you hold a
+  photo, the other Sightseer pins step aside and the map and compass show
+  where that photo is solved from; on the compass it shows like your custom
+  map markers, as a gold arrow on the rim with its distance when it's out
+  of range. Put the photo away or solve it and the pickups are back.
 - New **Hide landmarks** switch on the Puzzles tab. The game draws its own
   map icons (Enclaves, Trials, Pillars of Insight, Monoliths, Great Pearls)
   over puzzle pins, so a pin under one couldn't be seen: a type could read
