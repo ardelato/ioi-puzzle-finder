@@ -145,7 +145,7 @@ function BuildOverlayData(array $puzzleMap, array $solvedPids, array $staticRema
     }
     ksort($markers, SORT_NUMERIC);
     ksort($unlocated, SORT_NUMERIC);
-    $markers = AssignOverlayMysteryZones($markers);
+    $markers = AssignOverlayMysteryZones($markers, $map);
     $clusterPuzzles = BuildOverlayClusterPuzzles($puzzleMap, $solved);
     foreach ($clusterPuzzles as $pid => $unused) {
         if (isset($markers[$pid]) || isset($unlocated[$pid])) { throw new RuntimeException("Cluster puzzle ID belongs to another source group: $pid"); }
@@ -212,11 +212,22 @@ function BuildOverlayClusterSites(array $rows, array $clusterPuzzles): array
 /**
  * SaveStats files every Mystery under a placeholder zone (7, "Unknown Zone"), which the map's
  * per-zone pins and counts would read as First Echoes. Use the zone of the nearest located
- * non-Mystery puzzle instead (horizontal distance; ties go to the lower puzzle ID).
+ * non-Mystery puzzle instead (horizontal distance; ties go to the lower puzzle ID). References
+ * are every puzzle of a type the map shows, solved or not, so a snapshot build zones them the same
+ * as a universal one; other entries can carry the placeholder zone themselves.
  */
-function AssignOverlayMysteryZones(array $markers): array
+function AssignOverlayMysteryZones(array $markers, array $puzzleMap): array
 {
-    $references = array_filter($markers, static fn(array $m): bool => ($m['family'] ?? '') !== 'mystery' && ($m['zoneIndex'] ?? 0) >= 1);
+    $catalog = GetOverlayTypes();
+    $references = [];
+    foreach ($puzzleMap as $pid => $entry) {
+        $zone = (int)($entry->zoneIndex ?? -1);
+        $coordinates = $entry->coords ?? [];
+        if ($zone < 1 || !isset($catalog[$entry->ptype ?? '']) || ($entry->family ?? '') === 'mystery' || !is_array($coordinates) || $coordinates === []) { continue; }
+        $position = OverlayPosition($coordinates[0]);
+        if ($position !== null) { $references[$pid] = $position + ['zoneIndex' => $zone]; }
+    }
+    ksort($references, SORT_NUMERIC);
     foreach ($markers as &$marker) {
         if (($marker['family'] ?? '') !== 'mystery') { continue; }
         $best = null; $bestDistance = INF;

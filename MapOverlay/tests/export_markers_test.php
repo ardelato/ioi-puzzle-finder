@@ -175,6 +175,12 @@ $zonedMarkers = BuildOverlayData($zoned, [], [50, 52], [51])['markers'];
 Check($zonedMarkers->{52}['zoneIndex'] === 6 && $zonedMarkers->{52}['zoneInferredFrom'] === 51
     && $zonedMarkers->{50}['zoneIndex'] === 4 && !isset($zonedMarkers->{50}['zoneInferredFrom']),
     'Mysteries must take the zone of the nearest non-Mystery puzzle; other puzzles keep their own zone.');
+Check(BuildOverlayData($zoned, [51], [50, 52], [51])['markers']->{52}['zoneIndex'] === 6,
+    'A solved puzzle must still lend its zone, so a snapshot build zones Mysteries like a universal one.');
+$unlisted = [Entry(70, 'static', 'logicGrid', [$near]), Entry(71, 'internal', 'dungeon', [$far]), Entry(72, 'mystery', 'logicGrid', [$far])];
+$unlisted[0]->zoneIndex = '4'; $unlisted[1]->zoneIndex = '7'; $unlisted[2]->zoneIndex = '7';
+Check(BuildOverlayData($unlisted, [], [70, 72], [])['markers']->{72}['zoneIndex'] === 4,
+    'Entries of a type the map does not show must not lend their zone.');
 Check(count((array)BuildFixedMarkers([], [])) === 0, 'An empty marker set must remain an object.');
 try {
     BuildFixedMarkers([Entry(1, 'static', 'logicGrid', [$point]), Entry(1, 'static', 'logicGrid', [$point])], []);
