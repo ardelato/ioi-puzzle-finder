@@ -56,6 +56,14 @@ ordinary save backup before testing; no debug save or console command is needed.
 - Activate a Hidden Pentad. Confirm the compass focuses on its relics. Collect
   one relic and check that only that relic disappears. Leave, complete or
   switch Pentads and check that focus changes correctly.
+- Tick Sightseer with **Show daily puzzles** on and give it a few seconds.
+  Walk to a teal Sightseer pin: the floating photo should be there. Pick it
+  up: every other Sightseer pin should leave the map and compass, and one
+  pin (hover: *Sightseer - solve it from here*) should stand where the photo
+  is solved from; on the compass it should show at its spot in range and as
+  a gold rim arrow with its distance beyond it, also with Sightseer
+  unticked. Put the photo away or solve it: the pickup pins should come
+  back, without the solved one. Repeat with a gold (static) Sightseer.
 - Collect lore and a monolith fragment and check their markers disappear.
 - Tick Logic Grid with **Show daily puzzles** on. After a few seconds, teal
   Logic Grid pins should appear on the map only where one is actually out,

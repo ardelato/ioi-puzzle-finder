@@ -17,6 +17,12 @@ declare(strict_types=1);
 const RADAR_LIVE_SITE_BUDGET = 128;
 /** Compass ticks (0.1 s) a pass that found no change rests before the next one. */
 const RADAR_LIVE_SITE_REST_TICKS = 30;
+/**
+ * How far a Sightseer's photo must be from where its pin stands for the pin to follow it.
+ * Seen in game on 2026-12-01: a daily Sightseer's photo stood 9 to 181 m from the spot it is
+ * solved from, on a different spot each launch (128 of 128 out had one).
+ */
+const RADAR_SIGHT_MOVE_CM = 300;
 
 /**
  * Direct lookup tables, so a pass does no linear searches: by puzzle ID, the random-spot
@@ -36,7 +42,7 @@ function RadarLiveSiteTables(array $index): array
 
 function AddRadarLiveSiteFields(RadarWidgetBuilder $b, array $index): void
 {
-    foreach (['SophiaGameState', 'SandboxZone'] as $class) {
+    foreach (['SophiaGameState', 'SandboxZone', 'ViewfinderCamera'] as $class) {
         $b->native[$class] = OverlayImport($b->asset, $class, $b->native['IslandsofInsight'], '/Script/CoreUObject', 'Class');
     }
     $sites = count($index['siteX']);
@@ -99,7 +105,8 @@ function AddRadarLiveSiteFunctions(RadarWidgetBuilder $b, array $index, array $i
         $unless($valid($l('State')), 'Lost'),
         $unless($math('EqualEqual_ObjectObject', $l('State'), $state('SSRadarSiteState')), 'NewWorld'), $jump('Work'),
         ['label' => 'NewWorld'], $unless($state('SSRadarSitesReady'), 'Adopt'),
-        $setBool('SSRadarSitesReady', $bool(false)), $set('SSRadarSiteOccupant', $state('SSRadarSiteZeros')), $set('SSRadarSiteOccupantType', $state('SSRadarSiteZeros')), ...$invalidate,
+        $setBool('SSRadarSitesReady', $bool(false)), $set('SSRadarSiteOccupant', $state('SSRadarSiteZeros')), $set('SSRadarSiteOccupantType', $state('SSRadarSiteZeros')),
+        $set('SSRadarSightLocated', $state('SSRadarSightLocatedStart')), ...$invalidate,
         ['label' => 'Adopt'], $set('SSRadarSiteState', $l('State')), ...$resetPass, $set('SSRadarSiteRest', $i(0)),
         // A pass that changed nothing rests a few seconds: spawned puzzles rarely move.
         ['label' => 'Work'], $unless($math('Greater_IntInt', $state('SSRadarSiteRest'), $i(0)), 'Busy'),
@@ -112,7 +119,36 @@ function AddRadarLiveSiteFunctions(RadarWidgetBuilder $b, array $index, array $i
         $set('SSRadarSiteActorCursor', $math('Add_IntInt', $state('SSRadarSiteActorCursor'), $i(1))),
         $unless($valid($l('Actor')), 'Loop'),
         $let('PuzzleId', $field($l('Actor'), 'PuzzleBase', 'KrakenId')),
-        $unless($math('BooleanAND', $math('GreaterEqual_IntInt', $l('PuzzleId'), $i(0)), $math('Less_IntInt', $l('PuzzleId'), $array('Array_Length', $state('SSRadarLiveTypeById')))), 'Loop'),
+        $unless($math('GreaterEqual_IntInt', $l('PuzzleId'), $i(0)), 'Loop'),
+        // A Sightseer: its point moves to where its photo floats now. The photo drifts about its
+        // spot, so only a move of more than RADAR_SIGHT_MOVE_CM counts.
+        $unless($math('Less_IntInt', $l('PuzzleId'), $array('Array_Length', $state('SSRadarSightPointById'))), 'NotSight'),
+        $array('Array_Get', $state('SSRadarSightPointById'), $l('PuzzleId'), $l('Point')),
+        $unless($math('Greater_IntInt', $l('Point'), $i(0)), 'NotSight'),
+        $let('Point', $math('Subtract_IntInt', $l('Point'), $i(1))),
+        $let('Camera', FilterExpr('DynamicCast', ['ClassPtr' => $b->native['ViewfinderCamera'], 'TargetExpression' => $l('Actor')])),
+        $unless($valid($l('Camera')), 'Loop'),
+        $let('Photo', $field($l('Camera'), 'ViewfinderCamera', 'ViewfinderImage')),
+        $unless($valid($l('Photo')), 'Loop'),
+        $let('SiteLocation', $b->method($l('Photo'), 'Actor', 'K2_GetActorLocation', [], FilterPointer($fn, 'SiteLocation'))),
+        $let('X', $member($l('SiteLocation'), 'X')), $let('Y', $member($l('SiteLocation'), 'Y')), $let('Z', $member($l('SiteLocation'), 'Z')),
+        $array('Array_Get', $state('SSRadarSightLocated'), $l('Point'), $l('Known')),
+        $unless($math('Greater_IntInt', $l('Known'), $i(0)), 'SightMove'),
+        $array('Array_Get', $state('SSRadarX'), $l('Point'), $l('SiteX')), $array('Array_Get', $state('SSRadarY'), $l('Point'), $l('SiteY')), $array('Array_Get', $state('SSRadarZ'), $l('Point'), $l('SiteZ')),
+        $let('DX', $math('Subtract_FloatFloat', $l('SiteX'), $l('X'))), $let('DY', $math('Subtract_FloatFloat', $l('SiteY'), $l('Y'))), $let('DZ', $math('Subtract_FloatFloat', $l('SiteZ'), $l('Z'))),
+        $unless($math('Greater_FloatFloat', $math('Add_FloatFloat', $math('Add_FloatFloat', $math('Multiply_FloatFloat', $l('DX'), $l('DX')), $math('Multiply_FloatFloat', $l('DY'), $l('DY'))), $math('Multiply_FloatFloat', $l('DZ'), $l('DZ'))),
+            $f(RADAR_SIGHT_MOVE_CM * RADAR_SIGHT_MOVE_CM)), 'Loop'),
+        ['label' => 'SightMove'],
+        // Array_Set reads its item through MostRecentPropertyAddress: pass plain locals only.
+        $let('Known', $i(1)),
+        $array('Array_Set', $state('SSRadarX'), $l('Point'), $l('X'), $bool(false)),
+        $array('Array_Set', $state('SSRadarY'), $l('Point'), $l('Y'), $bool(false)),
+        $array('Array_Set', $state('SSRadarZ'), $l('Point'), $l('Z'), $bool(false)),
+        $array('Array_Set', $state('SSRadarSightLocated'), $l('Point'), $l('Known'), $bool(false)),
+        $setBool('SSRadarSightMoved', $bool(true)),
+        $jump('Loop'),
+        ['label' => 'NotSight'],
+        $unless($math('Less_IntInt', $l('PuzzleId'), $array('Array_Length', $state('SSRadarLiveTypeById'))), 'Loop'),
         $array('Array_Get', $state('SSRadarLiveTypeById'), $l('PuzzleId'), $l('Type')),
         $unless($math('Greater_IntInt', $l('Type'), $i(0)), 'Loop'),
         $let('Type', $math('Subtract_IntInt', $l('Type'), $i(1))),
@@ -167,25 +203,26 @@ function AddRadarLiveSiteFunctions(RadarWidgetBuilder $b, array $index, array $i
         $jump('Loop'),
         // A whole pass is in: publish only a real change, then start the next pass.
         ['label' => 'Publish'],
-        $unless($math('BooleanAND', $state('SSRadarSitesReady'), $math('BooleanAND', $array('Array_Identical', $state('SSRadarSiteWork'), $state('SSRadarSiteOccupant')),
+        $unless($math('BooleanAND', $math('BooleanAND', $state('SSRadarSitesReady'), $math('Not_PreBool', $state('SSRadarSightMoved'))), $math('BooleanAND', $array('Array_Identical', $state('SSRadarSiteWork'), $state('SSRadarSiteOccupant')),
             $array('Array_Identical', $state('SSRadarSiteWorkType'), $state('SSRadarSiteOccupantType')))), 'Changed'),
         $set('SSRadarSiteRest', $i(RADAR_LIVE_SITE_REST_TICKS)), $jump('NextPass'),
         ['label' => 'Changed'], $set('SSRadarSiteOccupant', $state('SSRadarSiteWork')), $set('SSRadarSiteOccupantType', $state('SSRadarSiteWorkType')),
-        $setBool('SSRadarSitesReady', $bool(true)), ...$invalidate,
+        $setBool('SSRadarSitesReady', $bool(true)), $setBool('SSRadarSightMoved', $bool(false)), ...$invalidate,
         ['label' => 'NextPass'], ...$resetPass, $jump('Done'),
         // No game state (or sites off): nothing is known, so no site may show.
         ['label' => 'Lost'], $unless($state('SSRadarSitesReady'), 'Forget'),
-        $setBool('SSRadarSitesReady', $bool(false)), $set('SSRadarSiteOccupant', $state('SSRadarSiteZeros')), $set('SSRadarSiteOccupantType', $state('SSRadarSiteZeros')), ...$invalidate,
+        $setBool('SSRadarSitesReady', $bool(false)), $set('SSRadarSiteOccupant', $state('SSRadarSiteZeros')), $set('SSRadarSiteOccupantType', $state('SSRadarSiteZeros')),
+        $set('SSRadarSightLocated', $state('SSRadarSightLocatedStart')), ...$invalidate,
         // Already forgotten: the work tables are clean, so skip the per-tick reset.
         ['label' => 'Forget'], $unless($valid($state('SSRadarSiteState')), 'Done'),
         $set('SSRadarSiteState', FilterExpr('ObjectConst', ['Value' => 0])), ...$resetPass,
         ['label' => 'Done']];
-    $b->define('SSRadarRefreshSites', [], ['State' => 'Object', 'Zones' => 'Array', 'Zone' => 'Object', 'Actor' => 'Object', 'SiteLocation' => 'Struct',
-        'Budget' => 'Int', 'PuzzleId' => 'Int', 'Type' => 'Int', 'Bit' => 'Int', 'Best' => 'Int', 'CellX' => 'Int', 'CellY' => 'Int',
+    $b->define('SSRadarRefreshSites', [], ['State' => 'Object', 'Zones' => 'Array', 'Zone' => 'Object', 'Actor' => 'Object', 'Camera' => 'Object', 'Photo' => 'Object', 'SiteLocation' => 'Struct',
+        'Budget' => 'Int', 'Point' => 'Int', 'Known' => 'Int', 'PuzzleId' => 'Int', 'Type' => 'Int', 'Bit' => 'Int', 'Best' => 'Int', 'CellX' => 'Int', 'CellY' => 'Int',
         'Key' => 'Int', 'Key0' => 'Int', 'Key1' => 'Int', 'Key2' => 'Int', 'Slot' => 'Int', 'LookupKey' => 'Int', 'Site' => 'Int', 'Mask' => 'Int',
         'X' => 'Float', 'Y' => 'Float', 'Z' => 'Float', 'SiteX' => 'Float', 'SiteY' => 'Float', 'SiteZ' => 'Float',
         'DX' => 'Float', 'DY' => 'Float', 'DZ' => 'Float', 'Distance' => 'Float', 'BestDistance' => 'Float'], $code);
-    $patch($fn, ['State' => 'SophiaGameState', 'Zones' => ['SandboxZone'], 'Zone' => 'SandboxZone', 'Actor' => 'PuzzleBase']);
+    $patch($fn, ['State' => 'SophiaGameState', 'Zones' => ['SandboxZone'], 'Zone' => 'SandboxZone', 'Actor' => 'PuzzleBase', 'Camera' => 'ViewfinderCamera', 'Photo' => 'Actor']);
 
     // Radar: the puzzle standing on a site point, if it is the point's own type; zero otherwise.
     $fn = $b->functions['SSRadarSitePuzzle'];

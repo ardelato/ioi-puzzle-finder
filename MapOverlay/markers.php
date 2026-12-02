@@ -134,8 +134,9 @@ function BuildOverlayData(array $puzzleMap, array $solvedPids, array $staticRema
                 $locations[] = OverlayLocation(0, $isGlide ? 'start' : 'courseAnchor', $isGlide ? 'Starting platform' : 'Course anchor', $positions[0]);
                 $record['routePoints'] = $positions;
             } else {
-                $isViewpoint = $ptype === 'viewfinder';
-                $locations[] = OverlayLocation(0, $isViewpoint ? 'viewpoint' : 'point', $isViewpoint ? 'Viewpoint; pickup location varies' : '', $positions[0]);
+                // A Sightseer's pin marks its photo pickup (see sightseer_metadata.php).
+                $isSightseer = $ptype === 'viewfinder';
+                $locations[] = OverlayLocation(0, $isSightseer ? 'pickup' : 'point', $isSightseer ? 'Photo pickup' : '', $positions[0]);
             }
             $markers[$pid] = $record + $positions[0] + ['geometry' => $geometry, 'locations' => $locations];
             $counts[$group]['located']++;

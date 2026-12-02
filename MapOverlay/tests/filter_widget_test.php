@@ -101,6 +101,12 @@ try {
     CheckFilter($details->liveProgressFunction === 'SSOverlayRefreshProgress' && $details->liveProgressBudget === 64 && $details->liveProgressIntervalSeconds === 0.25, 'Live map progress must use bounded selected-type checks.');
     CheckFilter($details->initializationFunction === 'OnInitialized' && in_array('OnInitialized', $details->functionNames, true), 'Fresh widgets must reconcile marker visibility with their displayed defaults.');
     CheckFilter($details->selectionMode === 'any-or-none' && $details->selectionMask === 'SSRadarSelectedMask' && $details->buttonNames === ['SSOverlayButtonAll', 'SSOverlayButtonNone', 'SSOverlayRadarRange0', 'SSOverlayRadarRange1', 'SSOverlayRadarRange2', 'SSOverlayRadarRange3', 'SSOverlayRadarSize0', 'SSOverlayRadarSize1', 'SSOverlayRadarSize2', 'SSOverlayKeysReset'] && in_array('SSOverlayTypesAll', $details->functionNames, true), 'Selector must provide multi-type selection, tick-all, clearing and radar view controls.');
+    // A Sightseer's pin asks the compass whether it shows and where: at its photo, or at its solve spot while the photo is held.
+    $pinCode = static fn(string $fn): string => json_encode($generatedExports[$fn]->ScriptBytecode, JSON_THROW_ON_ERROR);
+    CheckFilter(str_contains($pinCode('SSOverlayPinVisible'), '"VirtualFunctionName":"SSRadarSightState"') && str_contains($pinCode('SSOverlayPinVisible'), '"SSOverlayPinSight"'),
+        'A Sightseer pin\'s visibility must come from the compass\'s Sightseer state.');
+    CheckFilter(substr_count($pinCode('SSOverlaySetPin'), '"VirtualFunctionName":"SSRadarSightCoord"') === 3 && str_contains($pinCode('SSOverlaySetPin'), '"Value":"' . OVERLAY_SIGHT_HELD_NAME . '"'),
+        'A Sightseer pin must take its three coordinates from the compass and name the solve spot while its photo is held.');
     AssertNoContextCallArguments($generated, 'Map widget');
     $exports = array_column($generated->Exports, null, 'ObjectName');
     foreach ($details->typeBits as $type => $bit) {

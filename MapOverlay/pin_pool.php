@@ -20,12 +20,14 @@ const OVERLAY_PIN_ZONES = 17;
 /** The return beacon's pin: its texture, and the name the map shows for it. */
 const OVERLAY_BEACON_ICON = 'SSBeacon0';
 const OVERLAY_BEACON_NAME = 'Return Beacon';
+/** What a Sightseer's pin is called while its photo is held and the pin marks where to solve it. */
+const OVERLAY_SIGHT_HELD_NAME = 'Sightseer - solve it from here';
 
 /** Per-pin arrays and the type-and-zone grouping, from the render manifest's points. */
 function OverlayPinData(array $renderPoints, array $typeKeys): array
 {
     $slotOf = array_flip($typeKeys);
-    $pins = ['x' => [], 'y' => [], 'z' => [], 'puzzle' => [], 'site' => [], 'hubZone' => [], 'relic' => [], 'source' => [], 'icon' => [], 'label' => []];
+    $pins = ['x' => [], 'y' => [], 'z' => [], 'puzzle' => [], 'site' => [], 'hubZone' => [], 'relic' => [], 'sight' => [], 'source' => [], 'icon' => [], 'label' => []];
     $groups = array_fill(0, count($typeKeys) * OVERLAY_PIN_ZONES, []);
     foreach (array_values($renderPoints) as $pin => $point) {
         $point = (object)$point;
@@ -47,6 +49,8 @@ function OverlayPinData(array $renderPoints, array $typeKeys): array
         $pins['site'][] = $tagNumber('SaveStats.Site.');
         $pins['hubZone'][] = $tagNumber('SaveStats.HubZone.');
         $pins['relic'][] = $tagNumber('SaveStats.PentadRelic.');
+        // A Sightseer's pin follows its photo, and the photo the player holds (SSRadarSightState).
+        $pins['sight'][] = in_array('SaveStats.Type.viewfinder', $tags, true) && $tagNumber('SaveStats.Puzzle.') > 0 ? 1 : 0;
         $pins['source'][] = match (true) {
             in_array('SaveStats.Source.static', $tags, true) => 0, in_array('SaveStats.Source.hub', $tags, true) => 1,
             in_array('SaveStats.Source.spawn', $tags, true) => 2, default => 3,
@@ -158,12 +162,12 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
     $jump = static fn(string $label): object => FilterExpr('Jump', ['CodeOffset' => 0, '__target' => $label]);
     $unless = static fn(object $condition, string $label): object => FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => $label, 'BooleanExpression' => $condition]);
     $call = static fn(string $fn, array $args): object => FilterCall($native[$fn], $args);
-    $radar = static fn(string $fn, array $args, int $fnIndex): object => FilterContext($s('SSOverlayRadarState'),
-        FilterExpr('VirtualFunction', ['VirtualFunctionName' => $fn, 'Parameters' => $args]), FilterPointer($fnIndex, 'ReturnValue'));
+    $radar = static fn(string $fn, array $args, int $fnIndex, string $result = 'ReturnValue'): object => FilterContext($s('SSOverlayRadarState'),
+        FilterExpr('VirtualFunction', ['VirtualFunctionName' => $fn, 'Parameters' => $args]), FilterPointer($fnIndex, $result));
 
     // The pins, one index each, and their grouping by type and zone.
     foreach (['X' => 'x', 'Y' => 'y', 'Z' => 'z'] as $axis => $key) { $arrayField('Float', 'SSOverlayPin' . $axis, $pinData[$key]); }
-    foreach (['Puzzle' => 'puzzle', 'Site' => 'site', 'HubZone' => 'hubZone', 'Relic' => 'relic', 'Source' => 'source', 'Icon' => 'icon'] as $name => $key) {
+    foreach (['Puzzle' => 'puzzle', 'Site' => 'site', 'HubZone' => 'hubZone', 'Relic' => 'relic', 'Sight' => 'sight', 'Source' => 'source', 'Icon' => 'icon'] as $name => $key) {
         $arrayField('Int', 'SSOverlayPin' . $name, $pinData[$key]);
     }
     $arrayField('Str', 'SSOverlayPinLabel', $pinData['label']);
@@ -306,7 +310,7 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
     $return = static fn(object $v): object => FilterExpr('Return', ['ReturnExpression' => $v]);
     $visible = $append('SSOverlayPinVisible', [
         $field('Int', 'Pin', 'CPF_Parm'), $field('Bool', 'ReturnValue', 'CPF_Parm, CPF_OutParm, CPF_ReturnParm'),
-        $field('Int', 'Source'), $field('Int', 'Site'), $field('Int', 'Puzzle'), $field('Int', 'Relic'), $field('Int', 'Zone'), $field('Int', 'FocusId'),
+        $field('Int', 'Source'), $field('Int', 'Site'), $field('Int', 'Puzzle'), $field('Int', 'Relic'), $field('Int', 'Zone'), $field('Int', 'FocusId'), $field('Int', 'Sight'),
     ], [
         $get('Source', 'Source'),
         // Random-spot sites show only while the random-spot switch is on.
@@ -321,8 +325,14 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         ['label' => 'Puzzle'], $get('Puzzle', 'Puzzle'),
         $unless($call('Greater_IntInt', [$l('Puzzle'), $int(0)]), 'Visible'),
         $unless($call('Not_PreBool', [$radar('SSRadarIsSolved', [$l('Puzzle')], $fn)]), 'Hidden'),
+        // A Sightseer shows at its photo, or, while its photo is held, alone where it is solved from.
+        $get('Sight', 'Sight'),
+        $unless($call('Greater_IntInt', [$l('Sight'), $int(0)]), 'Relics'),
+        $let('Sight', $radar('SSRadarSightState', [$l('Puzzle')], $fn, 'Sight')),
+        $unless($call('Greater_IntInt', [$l('Sight'), $int(0)]), 'Hidden'),
+        $jump('Hub'),
         // A Pentad's relics show only while that Pentad is the one being solved.
-        $get('Relic', 'Relic'),
+        ['label' => 'Relics'], $get('Relic', 'Relic'),
         $unless($call('Greater_IntInt', [$l('Relic'), $int(0)]), 'Hub'),
         $let('FocusId', FilterContext($s('SSOverlayRadarState'), FilterVariable($native['RadarClass'], 'SSRadarFocusPuzzleId', true), FilterPointer($native['RadarClass'], 'SSRadarFocusPuzzleId'))),
         $unless($call('Greater_IntInt', [$l('FocusId'), $int(0)]), 'Hidden'),
@@ -353,6 +363,7 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         $field('Object', 'Texture', 'CPF_None', $native['Texture2D']),
         $field('Str', 'Label'), $field('Float', 'X'), $field('Float', 'Y'), $field('Float', 'Z'),
         $field('Int', 'Zone'), $field('Int', 'Site'), $field('Int', 'SiteIcon'), $field('Int', 'ReturnValue'), $field('Str', 'SiteName'),
+        $field('Int', 'Sight'), $field('Int', 'Puzzle'),
     ], [
         $unless($call('BooleanAND', [$call('GreaterEqual_IntInt', [$l('Pin'), $int(0)]), $call('Less_IntInt', [$l('Pin'), $call('Array_Length', [$s('SSOverlayPinSlot')])])]), 'Done'),
         // The host actor is found once, the first time any pin is set.
@@ -406,8 +417,19 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         $setMember($l('Emitter'), 'mapTex', $l('Texture')),
         ['label' => 'Labelled'], $get('Label', 'Label'),
         $unless($call('Greater_IntInt', [$call('Len', [$l('SiteName')]), $int(0)]), 'Named'), $let('Label', $l('SiteName')), ['label' => 'Named'],
-        $setMember($l('Emitter'), 'MarkerName', $call('Conv_StringToText', [$l('Label')])),
         $get('X', 'X'), $get('Y', 'Y'), $get('Z', 'Z'),
+        // A Sightseer's pin stands where the compass last saw its photo; with the photo held, where
+        // it is solved from, and says so.
+        $get('Sight', 'Sight'),
+        $unless($call('Greater_IntInt', [$l('Sight'), $int(0)]), 'Placed'),
+        $unless($call('IsValid', [$s('SSOverlayRadarState')]), 'Placed'),
+        $get('Puzzle', 'Puzzle'),
+        ...array_map(static fn(int $axis, string $name): object => $let($name, $radar('SSRadarSightCoord', [$l('Puzzle'), $int($axis), $l($name)], $fn, $name)), [0, 1, 2], ['X', 'Y', 'Z']),
+        $let('Sight', $radar('SSRadarSightState', [$l('Puzzle')], $fn, 'Sight')),
+        $unless($call('EqualEqual_IntInt', [$l('Sight'), $int(2)]), 'Placed'),
+        $let('Label', FilterExpr('StringConst', ['Value' => OVERLAY_SIGHT_HELD_NAME])),
+        ['label' => 'Placed'],
+        $setMember($l('Emitter'), 'MarkerName', $call('Conv_StringToText', [$l('Label')])),
         $setMember($l('Emitter'), 'MapWorldPositionOffset', $call('MakeVector', [$l('X'), $l('Y'), $l('Z')])),
         $call('Array_Add', [$s('SSOverlayPinOwners'), $l('Pin')]),
         $setState('SSOverlayPinUsed', $call('Add_IntInt', [$s('SSOverlayPinUsed'), $int(1)])),
@@ -489,6 +511,6 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         ['label' => 'Done'], ...FilterReturn(),
     ]);
     $asset->NameMap = array_merge($asset->NameMap, [OVERLAY_PIN_HOST, 'MapWorldPositionOffset', 'Marker', 'VisibleOnMap', 'mapTex', 'MarkerName',
-        'Array_Add', 'Array_Set', 'MakeVector', 'SSRadarIsSiteLive', 'SSRadarSiteIcon', 'SSRadarIsSolved', 'SSRadarIsPentadRelicVisible', 'SSRadarIsPuzzleAvailable', 'SSRadarFocusPuzzleId']);
+        'Array_Add', 'Array_Set', 'MakeVector', 'SSRadarIsSiteLive', 'SSRadarSiteIcon', 'SSRadarIsSolved', 'SSRadarIsPentadRelicVisible', 'SSRadarIsPuzzleAvailable', 'SSRadarFocusPuzzleId', 'SSRadarSightState', 'SSRadarSightCoord']);
     return ['SetPin' => $set, 'HidePins' => $hide, 'PinVisible' => $visible, 'Beacon' => $beacon];
 }
