@@ -83,6 +83,48 @@ function GetOverlayTypes(): array
 }
 
 /**
+ * The players' category names for the Puzzles tab, each with its member types. A type may sit in
+ * several categories; types in none are gathered under Other so every type keeps a row.
+ */
+function GetOverlayCategories(?array $catalog = null): array
+{
+    $categories = [
+        'wall' => ['Wall Slabs', ['match3', 'klotski', 'lockpick', 'fractalMatch']],
+        'floor' => ['Floor Slabs', ['ryoanji', 'mirrorMaze', 'rollingCube']],
+        'perspective' => ['Perspective', ['matchbox', 'viewfinder', 'ryoanji', 'lightPattern']],
+        'environment' => ['Environment', ['ghostObject', 'seek5', 'fractalMatch']],
+        'spherical' => ['Spherical', ['rosary', 'followTheShiny', 'seek5', 'racingBallCourse']],
+        'hidden' => ['Hidden Objects', ['hiddenArchway', 'hiddenRing', 'hiddenCube']],
+        'shiny' => ['Shiny', ['followTheShiny', 'ghostObject', 'ryoanji', 'klotski', 'racingRingCourse']],
+        'interaction' => ['Interaction', ['match3', 'klotski', 'lockpick', 'rollingCube']],
+        'airborne' => ['Airborne', ['racingRingCourse', 'hiddenRing', 'followTheShiny', 'gyroRing', 'rosary']],
+        'movement' => ['Movement', ['mirrorMaze', 'racingRingCourse', 'followTheShiny', 'racingBallCourse']],
+        'enigmatic' => ['Enigmatic', ['followTheShiny']],
+        'discreet' => ['Discreet', ['rosary']],
+        'covert' => ['Covert', ['hiddenCube']],
+        'unspecified' => ['Unspecified', ['racingBallCourse']],
+        'cubic' => ['Cubic', ['matchbox', 'rollingCube', 'hiddenCube', 'logicGrid', 'musicGrid', 'memoryGrid', 'completeThePattern']],
+        'box' => ['Puzzle Box', ['logicGrid', 'musicGrid', 'memoryGrid', 'completeThePattern']],
+    ];
+    $catalog ??= GetOverlayTypes();
+    unset($catalog['spawnSite']);
+    $result = [];
+    $placed = [];
+    foreach ($categories as $key => [$name, $members]) {
+        // A build from a subset catalog keeps only the members it has.
+        $members = array_values(array_filter($members, static fn(string $type): bool => isset($catalog[$type])));
+        usort($members, static fn(string $a, string $b): int => strcasecmp($catalog[$a]['name'], $catalog[$b]['name']));
+        if ($members === []) { continue; }
+        $result[$key] = ['name' => $name, 'types' => $members];
+        $placed += array_flip($members);
+    }
+    $rest = array_keys(array_diff_key($catalog, $placed));
+    usort($rest, static fn(string $a, string $b): int => strcasecmp($catalog[$a]['name'], $catalog[$b]['name']));
+    if ($rest !== []) { $result['other'] = ['name' => 'Other', 'types' => $rest]; }
+    return $result;
+}
+
+/**
  * Selection bit shared by the map and radar. It follows the full catalog order, so a
  * radar built from a subset catalog still agrees with the map about every type.
  */
