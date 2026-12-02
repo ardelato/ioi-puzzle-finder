@@ -52,7 +52,7 @@ more helpers are on the way.
 - ⭐ **Hidden Pentad helper.** Start a Pentad and the compass shows just its
   remaining relics.
 - 📷 **Sightseer helper.** Sightseer pins mark the photo to pick up. Hold a
-  photo and the map and compass show only where it's solved from.
+  photo and the compass points to where it's solved from.
 - 🔷 **Crystal Labyrinth floors.** Inside a labyrinth, the compass draws the floor
   you're on.
 - 🧭 **Your own map markers** always show on the compass, with the distance to
