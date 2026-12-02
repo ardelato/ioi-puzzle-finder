@@ -1285,7 +1285,11 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         // Unknown zone (0) lists every type.
         $slot = OverlayCatalogSlot($filter['key']);
         array_push($zoneCode,
-            FilterExpr('LetBool', ['VariableExpression' => $zl('Done'), 'AssignmentExpression' => FilterExpr('False')]),
+            // With Hide completed on, a known zone's rows wait for its counts: a row that showed while
+            // counting and then left would move every row below it.
+            FilterExpr('LetBool', ['VariableExpression' => $zl('Done'), 'AssignmentExpression' => FilterCall($native['BooleanAND'], [
+                FilterCall($native['BooleanAND'], [FilterVariable($classIndex, 'SSOverlayView_hideDone', true), FilterCall($native['Not_PreBool'], [$zl('CountsValid')])]),
+                FilterCall($native['Greater_IntInt'], [$zoneState(), FilterExpr('IntConst', ['Value' => 0])])])]),
             FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'DoneReady_' . $filter['key'], 'BooleanExpression' => FilterCall($native['BooleanAND'], [FilterVariable($classIndex, 'SSOverlayView_hideDone', true), $zl('CountsValid')])]),
             // Nothing left to go solve right now is completed, daily or not: the row comes back
             // by itself when a rotation brings more.

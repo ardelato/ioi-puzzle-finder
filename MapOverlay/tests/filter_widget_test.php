@@ -277,6 +277,9 @@ try {
         'Types and the zone must read "N left", the zone count at the end of its name line.');
     CheckFilter(str_contains($countsCode, '"Value":"..."') && !str_contains($countsCode, 'Counting'),
         'Counting must show in the zone count slot, not on a line of its own that pushes the list down.');
+    $notImport = -1 - array_search('Not_PreBool', array_column($generated->Imports, 'ObjectName'), true);
+    CheckFilter(substr_count($zoneRows, '"StackNode":' . $notImport . ',') >= 2 * count($details->typeKeys),
+        'With Hide completed on, rows must wait for the zone count, or a row that leaves once counted moves the rows below it.');
     $panelRight = array_column(array_column($generated->Exports[$slotOf($exports['SSOverlayPanel']) - 1]->Data, 'Value', 'Name')['LayoutData'][0]->Value, 'Value', 'Name')['Right'];
     CheckFilter($panelRight > 0, 'Content must stay inside the legend panel so it keeps a gap from the screen edge.');
     foreach (['SSOverlayCheck_radar_enabled', 'SSOverlayCheck_source_spawn'] as $switch) {
