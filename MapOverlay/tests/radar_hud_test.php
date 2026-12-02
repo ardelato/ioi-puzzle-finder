@@ -397,6 +397,7 @@ CheckRadarHud($roamCalls('SSRadarUpdate', 'SSRadarRefreshRoam') && $roamCalls('S
 foreach ([...array_keys(RadarRoamingPointArrays()), 'SSRadarSpawn', 'SSRadarRanks'] as $name) {
     CheckRadarHud(str_contains($refreshRoam, '"' . $name . '"'), 'Roaming points must extend ' . $name . '.');
 }
+CheckRadarHud(str_contains($roamCode('SSRadarScan'), '"SSRadarPointTypes"'), 'The scan must check a roaming point for its own type.');
 // Every local a radar function's bytecode names must be one of that function's properties;
 // the game only warns about a missing one, then runs the code against nothing.
 foreach ([$radar, $liveRadar, $roamRadar] as $checkedRadar) {

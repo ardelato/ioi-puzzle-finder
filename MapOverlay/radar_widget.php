@@ -980,7 +980,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $set('SSRadarRow', $math('Add_IntInt', $state('SSRadarMaxRow'), $i(1))), $set('SSRadarCursor', $i(0)), $set('SSRadarEnd', $i(0)), $set('SSRadarScanType', $i(-1)),
         $unless($math('BooleanAND', $math('LessEqual_IntInt', $state('SSRadarMinCol'), $state('SSRadarMaxCol')), $math('LessEqual_IntInt', $state('SSRadarMinRow'), $state('SSRadarMaxRow'))), 'Empty'), $jump('Done'),
         // Empty bounds: no type is visited and the next SSRadarScan commits an empty result.
-        ['label' => 'Empty'], $set('SSRadarScanType', $i(count($index['typeKeys']))), ['label' => 'Done']];
+        ['label' => 'Empty'], $set('SSRadarScanType', $i(count($index['typeKeys']) + 1)), ['label' => 'Done']];
     $b->define('SSRadarStartScan', [], [], $startParts);
     $fn = $b->functions['SSRadarScan'];
     $l = static fn(string $n): object => FilterVariable($fn, $n);
@@ -992,6 +992,12 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $let('Point', $state('SSRadarCursor')), $set('SSRadarCursor', $math('Add_IntInt', $state('SSRadarCursor'), $i(1))),
         $set('SSRadarVisitedLastUpdate', $math('Add_IntInt', $state('SSRadarVisitedLastUpdate'), $i(1))),
         $set('SSRadarVisitedTotal', $math('Add_IntInt', $state('SSRadarVisitedTotal'), $i(1))),
+        // Roaming points come in one pass after the types, so each is checked for its own type.
+        $unless($math('GreaterEqual_IntInt', $state('SSRadarScanType'), $i(count($index['typeKeys']))), 'Typed'),
+        $array('Array_Get', $state('SSRadarPointTypes'), $l('Point'), $l('Cell')),
+        $array('Array_Get', $state('SSRadarTypeBits'), $l('Cell'), $l('Bit')),
+        $unless($math('NotEqual_IntInt', $math('And_IntInt', $state('SSRadarSelectedMask'), $l('Bit')), $i(0)), 'Loop'),
+        ['label' => 'Typed'],
         $array('Array_Get', $state('SSRadarSpawn'), $l('Point'), $l('Spawn')),
         $unless($math('BooleanOR', $state('SSRadarIncludeSites'), $math('EqualEqual_IntInt', $l('Spawn'), $i(0))), 'Loop'),
         $array('Array_Get', $state('SSRadarPuzzleIds'), $l('Point'), $l('PuzzleId')),
@@ -1029,13 +1035,16 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $unless($math('LessEqual_IntInt', $state('SSRadarRow'), $state('SSRadarMaxRow')), 'NextType'), $jump('LoadRow'),
         // The current type is exhausted: continue with the next selected type over the same bounds.
         ['label' => 'NextType'], $set('SSRadarScanType', $math('Add_IntInt', $state('SSRadarScanType'), $i(1))),
-        $unless($math('Less_IntInt', $state('SSRadarScanType'), $i(count($index['typeKeys']))), 'Commit'),
+        $unless($math('Less_IntInt', $state('SSRadarScanType'), $i(count($index['typeKeys']))), 'Roaming'),
         $array('Array_Get', $state('SSRadarTypeBits'), $state('SSRadarScanType'), $l('Bit')),
         $unless($math('NotEqual_IntInt', $math('And_IntInt', $state('SSRadarSelectedMask'), $l('Bit')), $i(0)), 'NextType'),
         $set('SSRadarRow', $state('SSRadarMinRow')),
         ['label' => 'LoadRow'], $let('Cell', $math('Add_IntInt', $math('Multiply_IntInt', $state('SSRadarScanType'), $i($index['width'] * $index['height'])), $math('Add_IntInt', $math('Multiply_IntInt', $state('SSRadarRow'), $i($index['width'])), $state('SSRadarMinCol')))),
         $array('Array_Get', $state('SSRadarOffsets'), $l('Cell'), $l('Offset')), $set('SSRadarCursor', $l('Offset')),
         $array('Array_Get', $state('SSRadarOffsets'), $math('Add_IntInt', $l('Cell'), $math('Add_IntInt', $math('Subtract_IntInt', $state('SSRadarMaxCol'), $state('SSRadarMinCol')), $i(1))), $l('Offset')), $set('SSRadarEnd', $l('Offset')), $jump('Loop'),
+        // After the last type, the roaming points behind the indexed ones: no grid, one row.
+        ['label' => 'Roaming'], $unless($math('EqualEqual_IntInt', $state('SSRadarScanType'), $i(count($index['typeKeys']))), 'Commit'),
+        $set('SSRadarRow', $state('SSRadarMaxRow')), $set('SSRadarCursor', $i(count($index['positions']))), $set('SSRadarEnd', $array('Array_Length', $state('SSRadarX'))), $jump('Loop'),
         ['label' => 'Commit'], $set('SSRadarDisplayIndices', $state('SSRadarBestIndices')), $setBool('SSRadarScanActive', $bool(false)), $set('SSRadarWait', $f(0.5)), ['label' => 'Done']];
     $b->define('SSRadarScan', [], ['Point' => 'Int', 'PuzzleId' => 'Int', 'AvailabilityZone' => 'Int', 'Spawn' => 'Int', 'Rank' => 'Int', 'Insert' => 'Int', 'ExistingPoint' => 'Int', 'ExistingRank' => 'Int', 'Cell' => 'Int', 'Offset' => 'Int', 'Bit' => 'Int', 'X' => 'Float', 'Y' => 'Float', 'DX' => 'Float', 'DY' => 'Float', 'Distance' => 'Float', 'ExistingDistance' => 'Float'], $scan);
     // Whether a point the compass already shows still qualifies now: its type is selected, daily
@@ -1044,6 +1053,8 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $l = static fn(string $n): object => FilterVariable($fn, $n);
     $let = static fn(string $n, object $e): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $l($n), 'Expression' => $e]);
     $b->define('SSRadarIsPointShown', ['Point' => 'Int'], ['PointType' => 'Int', 'Bit' => 'Int', 'Spawn' => 'Int', 'PuzzleId' => 'Int', 'AvailabilityZone' => 'Int'], [
+        // A roaming point that has since gone is no point at all.
+        $unless($math('Less_IntInt', $l('Point'), $array('Array_Length', $state('SSRadarX'))), 'No'),
         $array('Array_Get', $state('SSRadarPointTypes'), $l('Point'), $l('PointType')),
         $array('Array_Get', $state('SSRadarTypeBits'), $l('PointType'), $l('Bit')),
         $unless($math('NotEqual_IntInt', $math('And_IntInt', $state('SSRadarSelectedMask'), $l('Bit')), $i(0)), 'No'),
