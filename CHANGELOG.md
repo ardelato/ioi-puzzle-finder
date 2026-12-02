@@ -18,6 +18,12 @@
   where that photo is solved from; on the compass it shows like your custom
   map markers, as a gold arrow on the rim with its distance when it's out
   of range. Put the photo away or solve it and the pickups are back.
+- Skydrops and Armillary Rings the game puts out at random spots now have
+  pins. The addon only knew the ones that never move, so most sky orbs and
+  many rings you could see in the world had no pin on the map or compass.
+  They're pinned where the game put them this session, in teal like other
+  daily puzzles, and count in *N left* while **Show daily puzzles** is on.
+  Skydrops come and go about hourly, so their count moves as you play.
 - New **Hide landmarks** switch on the Puzzles tab. The game draws its own
   map icons (Enclaves, Trials, Pillars of Insight, Monoliths, Great Pearls)
   over puzzle pins, so a pin under one couldn't be seen: a type could read

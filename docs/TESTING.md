@@ -71,6 +71,12 @@ ordinary save backup before testing; no debug save or console command is needed.
   Walk to one and check a puzzle is there; solve it and check both pins go
   and the row's count drops. Switch it off and check every teal pin goes and
   the counts drop to the gold puzzles only.
+- Tick Skydrop and Armillary Rings with **Show daily puzzles** on. Teal pins
+  should appear for the Skydrops and rings the game has scattered this
+  session, beside the gold ones that never move, and each should be named
+  "Skydrop - Daily" or "Armillary Rings - Daily" on hover. Walk to a teal one
+  of each and check the puzzle is there; solve it and check its pin goes from
+  the map and compass and the row's count drops.
 - Play in sparse and dense areas at several zoom levels. Report stutters or
   delayed compass updates with location and type; do not infer an FPS improvement
   solely from the engine regression tests.

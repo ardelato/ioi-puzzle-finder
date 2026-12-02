@@ -184,8 +184,9 @@ The map legend in the lower right has three tabs: **Legend** (the game's own),
   a daily timer, and counts them. They show in teal, with their type's icon,
   only while the game has them out and you haven't solved them. Some sit at a
   fixed spot; others, such as Logic Grids, land on a random spot each time and
-  appear a few seconds after the compass finds them. Switch it off to see and
-  count only the puzzles that never move.
+  appear a few seconds after the compass finds them. The Skydrops and Armillary
+  Rings the game scatters as you play are pinned the same way, where they are
+  right now. Switch it off to see and count only the puzzles that never move.
 
 **Compass** holds **Show puzzle compass**, the range (50 to 400 m) and size
 choices, and the compass keys.
@@ -252,6 +253,10 @@ back out, but it stays solved and gives nothing, so it isn't pinned.
 Some daily puzzles, like Logic Grids, land on a random spot each time. The
 addon looks up where the game put them as you play, so their pins take a few
 seconds to appear. Restarting the game doesn't bring new daily puzzles; only their timer does.
+
+Most Skydrops are different again: the game keeps putting new ones in the sky
+and takes each away after about an hour. They're pinned in teal while they're
+there, so the Skydrop count moves as you play.
 
 </details>
 

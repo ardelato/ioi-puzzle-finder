@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/radar_data.php';
+require_once dirname(__DIR__) . '/radar_roaming.php';
 
 function RadarCheck(bool $condition, string $message): void
 {
@@ -211,4 +212,15 @@ try { BuildRadarIndex([$site('bad-number', 0, 0, 0, ['logicGrid'])], $catalog); 
 catch (InvalidArgumentException) {}
 try { BuildRadarIndex([$site('one', 1, 0, 0, ['logicGrid']), $site('two', 1, 5, 0, ['logicGrid'])], $catalog); throw new RuntimeException('One site number at two positions was accepted.'); }
 catch (InvalidArgumentException) {}
-echo "Radar spatial index, budget, range, site, live-site, nearest and projection checks passed.\n";
+// Roaming puzzles come without a zone: a coarse grid over the index gives one by position.
+$zoned = ['cellSizeCm' => 20000, 'originCellX' => -1, 'originCellY' => 0, 'width' => 2, 'height' => 1, 'typeKeys' => ['hiddenCube', 'rosary'],
+    'positions' => [['x' => -19000, 'y' => 500, 'z' => 0], ['x' => -18500, 'y' => 900, 'z' => 0], ['x' => -18000, 'y' => 100, 'z' => 0], ['x' => 19000, 'y' => 19000, 'z' => 0], ['x' => 100, 'y' => 100, 'z' => 0]],
+    'zones' => [2, 2, 3, 5, 0]];
+$grid = RadarRoamingZoneGrid($zoned);
+RadarCheck($grid['width'] === 10 && $grid['height'] === 5 && $grid['originX'] === -5 && $grid['originY'] === 0 && $grid['cellCm'] === 4000, 'The zone grid must cover the index in 40 m cells.');
+RadarCheck($grid['zones'][0] === 2, 'A cell takes the zone most of its points have.');
+RadarCheck($grid['zones'][1] === 2, 'An empty cell takes the zone of the nearest cells that have points.');
+RadarCheck($grid['zones'][4 * 10 + 9] === 5 && $grid['zones'][4 * 10 + 8] === 5, 'A far corner keeps its own zone.');
+RadarCheck($grid['zones'][5] === 5, 'A point without a zone does not vote: its cell takes its neighbours\' zone.');
+RadarCheck(array_column(RadarRoamingKinds($zoned), 'key') === ['rosary'] && RadarRoamingKinds($zoned)[0]['type'] === 1, 'Only the roaming types this radar indexes are walked.');
+echo "Radar spatial index, budget, range, site, live-site, nearest, projection and roaming zone checks passed.\n";
