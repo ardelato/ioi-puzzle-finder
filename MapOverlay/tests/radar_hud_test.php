@@ -129,7 +129,7 @@ $findArraySet = static function (mixed $value) use (&$findArraySet, &$arraySetCa
     } elseif (is_array($value)) { foreach ($value as $child) { $findArraySet($child); } }
 };
 $findArraySet($radarExports['SSRadarCountStep']->ScriptBytecode);
-CheckRadarHud($arraySetCalls === 2, 'Count step must increment both left and total.');
+CheckRadarHud($arraySetCalls === 4, 'Count step must increment both left and total, for catalogued and for roaming puzzles.');
 CheckRadarHud(array_column($radarExports['SSRadarRequestCounts']->LoadedProperties, 'Name') === ['Zone'] && $radarManifest['counts']['request'] === 'SSRadarRequestCounts(Zone)', 'The map requests counts by zone.');
 
 // Custom map markers: the local player's MapMarker location pings, drawn whatever types are selected.
@@ -398,6 +398,7 @@ foreach ([...array_keys(RadarRoamingPointArrays()), 'SSRadarSpawn', 'SSRadarRank
     CheckRadarHud(str_contains($refreshRoam, '"' . $name . '"'), 'Roaming points must extend ' . $name . '.');
 }
 CheckRadarHud(str_contains($roamCode('SSRadarScan'), '"SSRadarPointTypes"'), 'The scan must check a roaming point for its own type.');
+CheckRadarHud(str_contains($roamCode('SSRadarCountStep'), '"SSRadarRoamZone"') && str_contains($roamCode('SSRadarCountStep'), '"SSRadarRoamSlot"'), 'The zone counts must add roaming puzzles.');
 // Every local a radar function's bytecode names must be one of that function's properties;
 // the game only warns about a missing one, then runs the code against nothing.
 foreach ([$radar, $liveRadar, $roamRadar] as $checkedRadar) {
