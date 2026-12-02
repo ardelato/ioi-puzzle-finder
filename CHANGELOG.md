@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The "Saved. Restored next time you play." line is gone from the Puzzles
+  and Compass tabs. Settings are still saved.
 - The Puzzles tab no longer jumps when you click a zone on the map. The
   "Counting puzzles..." line that pushed the list down and back up is gone:
   while a zone counts, dots show where its *N left* lands. With **Hide

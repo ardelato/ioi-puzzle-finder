@@ -308,7 +308,7 @@ try {
     $rowOwner = static fn(string $name): string => $generated->Exports[$generated->Exports[$slotOf($exports[$name]) - 1]->OuterIndex - 1]->ObjectName;
     CheckFilter($rowOwner('SSOverlayCheck_radar_enabled_Row') === 'SSOverlayRadarList' && $rowOwner('SSOverlayRadarRangeRow') === 'SSOverlayRadarList'
         && $rowOwner('SSOverlayRadarList') === 'SSOverlayRadarPanel' && $generated->Imports[-1 - $exports['SSOverlayRadarPanel']->ClassIndex]->ObjectName === 'ScrollBox'
-        && $rowOwner('SSOverlayKeyRowToggle') === 'SSOverlayRadarList' && $rowOwner('SSOverlayPuzzlesSaved') === 'SSOverlayPuzzleLayout' && $rowOwner('SSOverlayRadarSaved') === 'SSOverlayRadarList'
+        && $rowOwner('SSOverlayKeyRowToggle') === 'SSOverlayRadarList'
         && $rowOwner('SSOverlayCheck_source_spawn_Row') === 'SSOverlayPuzzleLayout' && $rowOwner('SSOverlayButtonNone') === 'SSOverlayTypesHeader' && $rowOwner('SSOverlayScroll') === 'SSOverlayPuzzleLayout' && $rowOwner('SSOverlayCheck_type_matchbox') === 'SSOverlayCheck_type_matchbox_Line' && $rowOwner('SSOverlayCheck_type_matchbox_Line') === 'SSOverlayList' && $rowOwner('SSOverlayCount_matchbox') === 'SSOverlayCheck_type_matchbox_Line', 'Radar settings belong to the Radar tab, puzzle controls to the Puzzles tab.');
     $checkWheel = static function (object $widget): void {
         $exports = array_column($widget->Exports, null, 'ObjectName');

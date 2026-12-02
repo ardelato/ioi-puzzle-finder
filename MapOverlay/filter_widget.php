@@ -1128,8 +1128,6 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $keysNote = $text('SSOverlayKeysNote', $keyIdle, 13, [OverlayProperty('Bool', 'bIsVariable', 1)], true, $slateColour(0.91, 0.72, 0.31));
     $variable('SSOverlayKeysNote', 'TextBlock');
     $radarRows[] = $keysNote;
-    $savedNote = static fn(string $name): int => $text($name, 'Saved. Restored next time you play.', 12, [], true, $slateColour(0.56, 0.70, 0.60));
-    $radarRows[] = $savedNote('SSOverlayRadarSaved');
     $setIsChecked = $native['SetIsChecked'];
     $clearIndex = count($asset->Exports) + 1;
     $clearCode = [FilterExpr('LetBool', ['VariableExpression' => FilterVariable($classIndex, 'SSOverlayBatch', true), 'AssignmentExpression' => FilterExpr('True')]),
@@ -1218,7 +1216,6 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             foreach ($radarRows as $radarRow) { $addRadarRow($radarRow); }
         }
     }
-    $addLayoutRow($savedNote('SSOverlayPuzzlesSaved'), 2, 0);
     foreach (['None' => false] as $action => $enabled) {
         $name = 'SSOverlayTypes' . $action;
         $addFunction($name, [], [FilterCall($syncRadarIndex, [], 'LocalFinalFunction'), FilterCall($clearIndex, [], 'LocalFinalFunction'),
