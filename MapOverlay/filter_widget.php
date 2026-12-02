@@ -318,7 +318,7 @@ function FilterRadarSyncCode(int $owner, int $function, array $native): array
     return FilterCompileCode([...$code, ...FilterReturn()]);
 }
 
-function FilterRefreshCode(int $owner, int $function, array $native, array $typeFilters): array
+function FilterRefreshCode(int $owner, int $function, array $native, array $typeFilters, int $roamFirst): array
 {
     $local = static fn(string $name): object => FilterVariable($function, $name);
     $assign = static fn(string $name, object $value): object => FilterExpr('Let', [
@@ -338,6 +338,7 @@ function FilterRefreshCode(int $owner, int $function, array $native, array $type
         // Pins show only through the map's emitters: hiding them all is one pass over the used ones.
         FilterExpr('LetBool', ['VariableExpression' => $state('SSOverlayReset'), 'AssignmentExpression' => FilterExpr('False')]),
         FilterCall($native['HidePins'], [], 'LocalFinalFunction'),
+        FilterCall($native['SyncRoam'], [], 'LocalFinalFunction'),
         $call('Array_Clear', [$state('SSOverlayPreviousPins')]),
     ];
     // Each selected type walks its pins in the zone on screen, or in every zone when the zone is unknown.
@@ -361,6 +362,30 @@ function FilterRefreshCode(int $owner, int $function, array $native, array $type
             FilterCall($native['SetPin'], [$local('Pin'), FilterCall($native['PinVisible'], [$local('Pin')], 'LocalFinalFunction')], 'LocalFinalFunction'),
             $assign('Index', $call('Add_IntInt', [$local('Index'), $int(1)])), $jump('Walk_' . $key),
             ['label' => 'Next_' . $key]);
+    }
+    // Roaming puzzles sit behind the baked pins, in no group: each selected roaming type walks
+    // the list for its own, in the zone on screen or in every zone when the zone is unknown.
+    $catalog = GetOverlayTypes();
+    foreach ($typeFilters as $filter) {
+        $key = $filter['key'];
+        if (!in_array($key, ['rosary', 'gyroRing'], true)) { continue; }
+        array_push($code,
+            $unless($state($filter['state']), 'RoamNext_' . $key),
+            $assign('Index', $int(0)),
+            ['label' => 'RoamWalk_' . $key],
+            $unless($call('Less_IntInt', [$local('Index'), $call('Array_Length', [$state('SSOverlayRoamIcon')])]), 'RoamNext_' . $key),
+            $call('Array_Get', [$state('SSOverlayRoamIcon'), $local('Index'), $local('Start')]),
+            $call('Array_Get', [$state('SSOverlayRoamZone'), $local('Index'), $local('End')]),
+            $assign('Pin', $call('Add_IntInt', [$int($roamFirst), $local('Index')])),
+            $assign('Index', $call('Add_IntInt', [$local('Index'), $int(1)])),
+            $unless($call('EqualEqual_IntInt', [$local('Start'), $int(OverlayPinIconNumber($catalog[$key]['iconAsset']))]), 'RoamWalk_' . $key),
+            $unless($call('BooleanAND', [$call('Greater_IntInt', [$state('SSOverlayZone'), $int(0)]), $call('Less_IntInt', [$state('SSOverlayZone'), $int(OVERLAY_PIN_ZONES)])]), 'RoamShow_' . $key),
+            $unless($call('EqualEqual_IntInt', [$local('End'), $state('SSOverlayZone')]), 'RoamWalk_' . $key),
+            ['label' => 'RoamShow_' . $key],
+            $call('Array_Add', [$state('SSOverlayPreviousPins'), $local('Pin')]),
+            FilterCall($native['SetPin'], [$local('Pin'), FilterCall($native['PinVisible'], [$local('Pin')], 'LocalFinalFunction')], 'LocalFinalFunction'),
+            $jump('RoamWalk_' . $key),
+            ['label' => 'RoamNext_' . $key]);
     }
     return FilterCompileCode([...$code,
         FilterCall($native['Beacon'], [], 'LocalFinalFunction'),
@@ -568,16 +593,17 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $native['HidePins'] = $pool['HidePins'];
     $native['PinVisible'] = $pool['PinVisible'];
     $native['Beacon'] = $pool['Beacon'];
+    $native['SyncRoam'] = $pool['SyncRoam'];
     $liveFunctions = AddOverlayLiveProgress($asset, $class, $default, $classIndex, $functionTemplate, $intTemplate, $native);
     $refreshIndex = count($asset->Exports) + 1;
     $refreshName = 'SSOverlayRefresh';
     $refresh = FilterFunction($functionTemplate, $refreshIndex, $classIndex, $refreshName, $locals,
-        FilterRefreshCode($classIndex, $refreshIndex, $native, $typeFilters));
+        FilterRefreshCode($classIndex, $refreshIndex, $native, $typeFilters, $pool['RoamFirst']));
     $asset->Exports[] = $refresh;
     $class->FuncMap[] = [$refreshName, $refreshIndex];
     array_unshift($class->Children, $refreshIndex);
 
-    $functions = ['SSOverlayFindRadar', 'SSOverlaySyncRadarView', 'SSOverlayPublishRadar', 'SSOverlayHidePins', 'SSOverlayPinVisible', 'SSOverlaySetPin', 'SSOverlayBeacon', ...$liveFunctions, $refreshName];
+    $functions = ['SSOverlayFindRadar', 'SSOverlaySyncRadarView', 'SSOverlayPublishRadar', 'SSOverlayHidePins', 'SSOverlayPinVisible', 'SSOverlaySetPin', 'SSOverlaySyncRoam', 'SSOverlayBeacon', ...$liveFunctions, $refreshName];
     $bindings = $asset->Exports[$byName['ComponentDelegateBinding_0'] - 1];
     foreach ($bindings->Data as $bindingField) { if ($bindingField->Name === 'ComponentDelegateBindings') { $delegateBindings = $bindingField; } }
     if (!isset($delegateBindings)) { throw new RuntimeException('Map widget has no component delegate binding list.'); }

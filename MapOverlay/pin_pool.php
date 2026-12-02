@@ -85,7 +85,7 @@ function OverlayPinData(array $renderPoints, array $typeKeys): array
 function AddOverlayPinPool(object $asset, object $class, object $default, int $owner, object $functionTemplate, array $templates, array &$native, array $pinData): array
 {
     $engine = OverlayImport($asset, '/Script/Engine', 0, '/Script/CoreUObject', 'Package');
-    foreach (['Array_Add', 'Array_Set'] as $method) {
+    foreach (['Array_Add', 'Array_Set', 'Array_Resize', 'Array_Append'] as $method) {
         $native[$method] ??= OverlayImport($asset, $method, $native['KismetArrayLibrary'], '/Script/CoreUObject', 'Function');
     }
     foreach (['GreaterEqual_IntInt', 'MakeVector', 'Subtract_IntInt', 'Greater_IntInt', 'Not_PreBool', 'NotEqual_ObjectObject'] as $method) {
@@ -257,6 +257,33 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         ['label' => 'Done'], ...FilterReturn(),
     ]);
 
+    // Roaming puzzles (radar_roaming.php) have no baked pin: the compass lists them, and each
+    // full refresh copies its list and puts one pin per entry behind the baked ones. A pin at
+    // or past $roamFirst is a roaming one: daily, with its type's name for a label.
+    $roamFirst = count($pinData['x']);
+    foreach (['X', 'Y', 'Z'] as $axis) { $arrayField('Float', 'SSOverlayRoam' . $axis, []); }
+    foreach (['Id', 'Icon', 'Zone'] as $name) { $arrayField('Int', 'SSOverlayRoam' . $name, []); }
+    $fn = count($asset->Exports) + 1;
+    $roamFields = ['X', 'Y', 'Z', 'Id', 'Icon', 'Zone'];
+    $roamRadar = static fn(string $name): object => FilterContext($s('SSOverlayRadarState'), FilterVariable($native['RadarClass'], $name, true), FilterPointer($native['RadarClass'], $name));
+    $roamExtend = [];
+    foreach (['X' => 'X', 'Y' => 'Y', 'Z' => 'Z', 'Puzzle' => 'Id', 'Icon' => 'Icon'] as $pinArray => $roamArray) {
+        array_push($roamExtend, $call('Array_Resize', [$s('SSOverlayPin' . $pinArray), $int($roamFirst)]), $call('Array_Append', [$s('SSOverlayPin' . $pinArray), $s('SSOverlayRoam' . $roamArray)]));
+    }
+    // Read for every pin, and empty for a roaming one.
+    foreach (['Slot', 'Label', 'Sight'] as $pinArray) {
+        array_push($roamExtend, $call('Array_Resize', [$s('SSOverlayPin' . $pinArray), $int($roamFirst)]),
+            $call('Array_Resize', [$s('SSOverlayPin' . $pinArray), $call('Add_IntInt', [$int($roamFirst), $call('Array_Length', [$s('SSOverlayRoamX')])])]));
+    }
+    // Called only right after SSOverlayHidePins, while no pin holds an emitter.
+    $syncRoam = $append('SSOverlaySyncRoam', [], [
+        $unless($call('IsValid', [$s('SSOverlayRadarState')]), 'None'),
+        ...array_map(static fn(string $name): object => $setState('SSOverlayRoam' . $name, $roamRadar('SSRadarRoam' . $name)), $roamFields),
+        $jump('Extend'),
+        ['label' => 'None'], ...array_map(static fn(string $name): object => $call('Array_Clear', [$s('SSOverlayRoam' . $name)]), $roamFields),
+        ['label' => 'Extend'], ...$roamExtend, ...FilterReturn(),
+    ]);
+
     // SSOverlayHidePins: hide every used emitter and free them all.
     $fn = count($asset->Exports) + 1;
     $l = static fn(string $n): object => FilterVariable($fn, $n);
@@ -312,6 +339,14 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         $field('Int', 'Pin', 'CPF_Parm'), $field('Bool', 'ReturnValue', 'CPF_Parm, CPF_OutParm, CPF_ReturnParm'),
         $field('Int', 'Source'), $field('Int', 'Site'), $field('Int', 'Puzzle'), $field('Int', 'Relic'), $field('Int', 'Zone'), $field('Int', 'FocusId'), $field('Int', 'Sight'),
     ], [
+        // A roaming puzzle is daily, and listed only while unsolved. A ring's solve hides it at
+        // once; a Skydrop has no ID to ask about and goes with the compass's next pass.
+        $unless($call('GreaterEqual_IntInt', [$l('Pin'), $int($roamFirst)]), 'Baked'),
+        $unless($s('SSOverlaySource_spawn'), 'Hidden'),
+        $unless($call('IsValid', [$s('SSOverlayRadarState')]), 'Hidden'),
+        $get('Puzzle', 'Puzzle'),
+        $return($call('Not_PreBool', [$radar('SSRadarIsSolved', [$l('Puzzle')], $fn)])),
+        ['label' => 'Baked'],
         $get('Source', 'Source'),
         // Random-spot sites show only while the random-spot switch is on.
         $unless($call('Less_IntInt', [$l('Source'), $int(3)]), 'Hidden'),
@@ -395,6 +430,11 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         $call('Array_Get', [$s('SSOverlayPinSlots'), $s('SSOverlayPinUsed'), $l('Emitter')]),
         $unless($call('IsValid', [$l('Emitter')]), 'Done'),
         $get('Icon', 'Icon'),
+        // A roaming pin is daily: the teal rim, named by its type.
+        $unless($call('GreaterEqual_IntInt', [$l('Pin'), $int($roamFirst)]), 'BakedPin'),
+        $call('Array_Get', [$s('SSOverlayPinIconNames'), $l('Icon'), $l('SiteName')]),
+        $let('Icon', $call('Add_IntInt', [$l('Icon'), $int($typeIcons)])), $jump('SiteDone'),
+        ['label' => 'BakedPin'],
         // A daily (Hub) pin takes its type's teal-rim pin, any other the gold-rim one.
         $get('HubZone', 'Zone'),
         $unless($call('Greater_IntInt', [$l('Zone'), $int(0)]), 'StaticPin'),
@@ -511,6 +551,7 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         ['label' => 'Done'], ...FilterReturn(),
     ]);
     $asset->NameMap = array_merge($asset->NameMap, [OVERLAY_PIN_HOST, 'MapWorldPositionOffset', 'Marker', 'VisibleOnMap', 'mapTex', 'MarkerName',
-        'Array_Add', 'Array_Set', 'MakeVector', 'SSRadarIsSiteLive', 'SSRadarSiteIcon', 'SSRadarIsSolved', 'SSRadarIsPentadRelicVisible', 'SSRadarIsPuzzleAvailable', 'SSRadarFocusPuzzleId', 'SSRadarSightState', 'SSRadarSightCoord']);
-    return ['SetPin' => $set, 'HidePins' => $hide, 'PinVisible' => $visible, 'Beacon' => $beacon];
+        'Array_Add', 'Array_Set', 'MakeVector', 'SSRadarIsSiteLive', 'SSRadarSiteIcon', 'SSRadarIsSolved', 'SSRadarIsPentadRelicVisible', 'SSRadarIsPuzzleAvailable', 'SSRadarFocusPuzzleId', 'SSRadarSightState', 'SSRadarSightCoord',
+        'Array_Resize', 'Array_Append', ...array_map(static fn(string $name): string => 'SSRadarRoam' . $name, $roamFields)]);
+    return ['SetPin' => $set, 'HidePins' => $hide, 'PinVisible' => $visible, 'Beacon' => $beacon, 'SyncRoam' => $syncRoam, 'RoamFirst' => $roamFirst];
 }

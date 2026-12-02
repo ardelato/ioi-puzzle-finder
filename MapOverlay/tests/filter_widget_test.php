@@ -67,7 +67,7 @@ try {
     $details = json_decode(file_get_contents($manifest), false, 512, JSON_THROW_ON_ERROR);
     $generatedText = file_get_contents($output);
     CheckFilter(str_contains($generatedText, 'SSRadarIsSiteLive') && str_contains($generatedText, 'Show daily puzzles') && !str_contains($generatedText, 'Show possible sites'), 'Map site markers must ask the radar whether a random-spot puzzle stands on them.');
-    CheckFilter(count($details->functionNames) === 104 && count($details->checkboxNames) === 78, 'Filter manifest lost functions or controls.');
+    CheckFilter(count($details->functionNames) === 105 && count($details->checkboxNames) === 78, 'Filter manifest lost functions or controls.');
     // The return beacon: a hidden Great Pearl whose own marker is the beacon's pin.
     $generatedExports = array_column($generated->Exports, null, 'ObjectName');
     $generatedImport = static function (string $name) use ($generated): ?object {
@@ -229,7 +229,15 @@ try {
     CheckFilter(str_contains($publish, '"Value":' . OverlayTypeBit('matchbox') . '}') && str_contains($publish, 'RadarSelectedMask'), 'Radar must receive the combined type mask.');
     $exports = array_column($generated->Exports, null, 'ObjectName');
     // Every selected type walks its own group, and one predicate decides each pin.
-    CheckFilter(substr_count(json_encode($exports['SSOverlayRefresh']->ScriptBytecode, JSON_THROW_ON_ERROR), '"Path":["SSOverlayType_') === count($details->typeKeys), 'Map refresh must walk every selected type.');
+    CheckFilter(substr_count(json_encode($exports['SSOverlayRefresh']->ScriptBytecode, JSON_THROW_ON_ERROR), '"Path":["SSOverlayType_') === count($details->typeKeys) + count(array_intersect(['rosary', 'gyroRing'], $details->typeKeys)),
+        'Map refresh must walk every selected type, and the roaming list once more for each roaming type.');
+    // Roaming puzzles: copied from the compass at each full refresh, one pin each behind the baked ones.
+    $refreshCalls = json_encode($exports['SSOverlayRefresh']->ScriptBytecode, JSON_THROW_ON_ERROR);
+    $syncRoam = json_encode($exports['SSOverlaySyncRoam']->ScriptBytecode, JSON_THROW_ON_ERROR);
+    CheckFilter(str_contains($refreshCalls, '"SSOverlayRoamIcon"') && str_contains($refreshCalls, '"SSOverlayRoamZone"'), 'Map refresh must walk the roaming list by type and zone.');
+    foreach (['SSRadarRoamX', 'SSRadarRoamId', 'SSRadarRoamIcon', 'SSRadarRoamZone', 'SSOverlayPinX', 'SSOverlayPinPuzzle', 'SSOverlayPinIcon', 'SSOverlayPinSlot', 'SSOverlayPinLabel'] as $name) {
+        CheckFilter(str_contains($syncRoam, '"' . $name . '"'), 'The roaming sync must carry ' . $name . '.');
+    }
     $visibleCode = json_encode($exports['SSOverlayPinVisible']->ScriptBytecode, JSON_THROW_ON_ERROR);
     foreach (['SSRadarIsSiteLive', 'SSRadarIsSolved', 'SSRadarIsPentadRelicVisible', 'SSRadarIsPuzzleAvailable'] as $query) {
         CheckFilter(str_contains($visibleCode, '"VirtualFunctionName":"' . $query . '"'), "Pin visibility must ask the compass {$query}.");
