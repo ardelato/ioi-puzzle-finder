@@ -432,6 +432,14 @@ try {
     foreach (['SSOverlayHidePins', 'SSOverlayDropPins'] as $caller) {
         CheckFilter(str_contains(json_encode($exports[$caller]->ScriptBytecode, JSON_THROW_ON_ERROR), '"StackNode":' . $landmarksIndex . ','), $caller . ' must settle the landmarks: hidden with the switch on, shown again once the map closes.');
     }
+    // The game's map can hand a landmark's entry a pin's icon or name; each frame puts them back.
+    CheckFilter(isset($exports['SSOverlayRepaintLandmarks']), 'The map must repaint landmark entries the game mixed up with pins.');
+    $repaint = json_encode($exports['SSOverlayRepaintLandmarks']->ScriptBytecode, JSON_THROW_ON_ERROR);
+    $repaintIndex = array_search($exports['SSOverlayRepaintLandmarks'], $generated->Exports, true) + 1;
+    CheckFilter(str_contains($repaint, 'EX_ArrayGetByRef') && str_contains($repaint, '"Path":["CurrentMarkers"]') && str_contains($repaint, '"Path":["AssociatedActor"]')
+        && substr_count($repaint, '"Path":["mapTex"]') >= 2 && substr_count($repaint, '"Path":["MarkerName"]') >= 2,
+        'The repaint must write each landmark entry in place: icon and name from the marker of the actor the entry names.');
+    CheckFilter(str_contains(json_encode($exports['Tick']->ScriptBytecode, JSON_THROW_ON_ERROR), '"StackNode":' . $repaintIndex . ','), 'Tick must repaint landmarks every frame: the game rebuilds its marker list at any time.');
     CheckFilter(!isset($exports['SSOverlayRadarKeys']) && !isset($exports['SSOverlayRadarTitle']), 'The static key hint is replaced by key selectors.');
     if (in_array('--native-roundtrip', $argv, true)) {
         $assetTool = OverlayTestAssetGui();
