@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- New **Hide landmarks** switch on the Puzzles tab. The game draws its own
+  map icons (Enclaves, Trials, Pillars of Insight, Monoliths, Great Pearls)
+  over puzzle pins, so a pin under one couldn't be seen: a type could read
+  "4 left" with no pin in sight. Switched on, those icons leave the map and
+  every pin shows; switched off, they're back. Great Pearls go too, so
+  switch it off to fast travel. It's saved like the other switches.
 - The "Saved. Restored next time you play." line is gone from the Puzzles
   and Compass tabs. Settings are still saved.
 - The Puzzles tab no longer jumps when you click a zone on the map. The
