@@ -30,15 +30,17 @@ function DrawRadarArt(string $asset): GdImage
             imageline($large, (int)((128 + 118 * cos($radians)) * $scale), (int)((128 + 118 * sin($radians)) * $scale),
                 (int)((128 + 125 * cos($radians)) * $scale), (int)((128 + 125 * sin($radians)) * $scale), $gold);
         }
-    } elseif ($asset === 'SSRadHead') {
-        // The texture fills the template; the widget renders it at 18px.
-        $outline = $color(5, 35, 43, 0);
-        $cyan = $color(73, 226, 235, 0);
-        $highlight = $color(195, 255, 255, 8);
+    } elseif ($asset === 'SSRadHead' || $asset === 'SSBeaconA') {
+        // The texture fills the template; the widget renders it at 18px. The heading arrow is
+        // cyan; the return beacon's rim arrow is the same shape in the beacon's orange, as its
+        // own texture because a tint only darkens the cyan one.
+        [$outline, $body, $highlight] = $asset === 'SSRadHead'
+            ? [$color(5, 35, 43, 0), $color(73, 226, 235, 0), $color(195, 255, 255, 8)]
+            : [$color(43, 22, 5, 0), $color(255, 150, 40, 0), $color(255, 226, 180, 8)];
         imagefilledpolygon($large, [128 * $scale, 20 * $scale, 222 * $scale, 228 * $scale,
             128 * $scale, 182 * $scale, 34 * $scale, 228 * $scale], $outline);
         imagefilledpolygon($large, [128 * $scale, 33 * $scale, 209 * $scale, 214 * $scale,
-            128 * $scale, 174 * $scale, 47 * $scale, 214 * $scale], $cyan);
+            128 * $scale, 174 * $scale, 47 * $scale, 214 * $scale], $body);
         imagesetthickness($large, 3 * $scale);
         imageline($large, 128 * $scale, 42 * $scale, 128 * $scale, 164 * $scale, $highlight);
     } elseif (in_array($asset, ['SSButtonN', 'SSButtonH', 'SSButtonP'], true)) {
@@ -80,6 +82,57 @@ function DrawRadarArt(string $asset): GdImage
     return $canvas;
 }
 
+/**
+ * The return beacon's pin: the game's own custom map marker, read out of the texture template,
+ * with its colour turned to the beacon beam's orange and a dark edge so it holds on any ground.
+ */
+function DrawBeaconArt(string $template): GdImage
+{
+    $uexp = @file_get_contents($template . '.uexp');
+    $headerSize = 285;
+    if ($uexp === false || strlen($uexp) < $headerSize + 256 * 256 * 4) { throw new RuntimeException('Invalid or truncated MapMarker texture template.'); }
+    $marker = imagecreatetruecolor(256, 256);
+    imagealphablending($marker, false);
+    imagesavealpha($marker, true);
+    $opacity = [];
+    // The template's pixels are BGRA, transposed by column (see InjectIcon).
+    for ($x = 0; $x < 256; $x++) {
+        for ($y = 0; $y < 256; $y++) {
+            $at = $headerSize + ($x * 256 + $y) * 4;
+            [$b, $g, $r, $a] = [ord($uexp[$at]), ord($uexp[$at + 1]), ord($uexp[$at + 2]), ord($uexp[$at + 3])];
+            // Coloured pixels turn the beam's orange; the marker's white parts stay white.
+            $max = max($r, $g, $b); $min = min($r, $g, $b);
+            $grey = ($max + $min) / 2;
+            $tint = min(1.0, ($max - $min) / 255 * 3);
+            $rgb = array_map(static fn(int $orange): int => (int)round((1 - $tint) * $grey + $tint * $orange), [255, 150, 40]);
+            $opacity[$x][$y] = $a;
+            imagesetpixel($marker, $y, $x, imagecolorallocatealpha($marker, $rgb[0], $rgb[1], $rgb[2], 127 - intdiv($a, 2)));
+        }
+    }
+    // The dark edge: every pixel within reach of the marker, as opaque as the nearest part of it.
+    $canvas = imagecreatetruecolor(256, 256);
+    imagealphablending($canvas, false);
+    imagesavealpha($canvas, true);
+    imagefill($canvas, 0, 0, imagecolorallocatealpha($canvas, 0, 0, 0, 127));
+    $reach = 6;
+    for ($y = 0; $y < 256; $y++) {
+        for ($x = 0; $x < 256; $x++) {
+            $edge = 0;
+            for ($dy = -$reach; $dy <= $reach; $dy++) {
+                for ($dx = -$reach; $dx <= $reach; $dx++) {
+                    if ($dx * $dx + $dy * $dy > $reach * $reach) { continue; }
+                    $edge = max($edge, $opacity[$y + $dy][$x + $dx] ?? 0);
+                }
+            }
+            if ($edge > 0) { imagesetpixel($canvas, $x, $y, imagecolorallocatealpha($canvas, 20, 16, 10, 127 - intdiv($edge, 2))); }
+        }
+    }
+    imagealphablending($canvas, true);
+    imagecopy($canvas, $marker, 0, 0, 0, 0, 256, 256);
+    imagealphablending($canvas, false);
+    return $canvas;
+}
+
 function BuildRadarArtMain(array $argv): int
 {
     $options = getopt('', ['output-dir:', 'template:'], $next);
@@ -91,9 +144,9 @@ function BuildRadarArtMain(array $argv): int
     require_once __DIR__ . '/../lib/icon_texture.php';
     $template = $options['template'];
     $manifest = [];
-    foreach (['SSRadRing', 'SSRadHead', 'SSCheckNo', 'SSCheckOn', 'SSButtonN', 'SSButtonH', 'SSButtonP', 'SSToggle0', 'SSToggle1'] as $asset) {
+    foreach (['SSRadRing', 'SSRadHead', 'SSCheckNo', 'SSCheckOn', 'SSButtonN', 'SSButtonH', 'SSButtonP', 'SSToggle0', 'SSToggle1', 'SSBeacon0', 'SSBeaconA'] as $asset) {
         $pngPath = $output . DIRECTORY_SEPARATOR . $asset . '.png';
-        $image = DrawRadarArt($asset);
+        $image = $asset === 'SSBeacon0' ? DrawBeaconArt($template) : DrawRadarArt($asset);
         try { if (!imagepng($image, $pngPath)) { throw new RuntimeException('Cannot write radar artwork.'); } }
         finally { imagedestroy($image); }
         InjectIcon($template, $pngPath, $output . DIRECTORY_SEPARATOR . $asset);
@@ -104,7 +157,7 @@ function BuildRadarArtMain(array $argv): int
     if (file_put_contents($output . DIRECTORY_SEPARATOR . 'radar-art.json', $json) !== strlen($json)) {
         throw new RuntimeException('Cannot write radar artwork manifest.');
     }
-    echo "Packed nine radar and map HUD textures.\n";
+    echo "Packed eleven radar and map HUD textures.\n";
     return 0;
 }
 

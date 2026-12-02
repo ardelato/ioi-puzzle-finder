@@ -387,7 +387,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     foreach (['SophiaGameplayStatics', 'PuzzleDatabase', 'PuzzleData'] as $nativeClass) { $b->native[$nativeClass] = OverlayImport($b->asset, $nativeClass, $b->native['IslandsofInsight'], '/Script/CoreUObject', 'Class'); }
     foreach (['GameModeBase', 'KismetStringLibrary', 'Controller'] as $nativeClass) { $b->native[$nativeClass] = OverlayImport($b->asset, $nativeClass, $b->native['Engine'], '/Script/CoreUObject', 'Class'); }
     // Custom map markers are the local player's MapMarker location pings.
-    foreach (['SophiaPlayerState', 'SocialSystemComponent'] as $nativeClass) { $b->native[$nativeClass] = OverlayImport($b->asset, $nativeClass, $b->native['IslandsofInsight'], '/Script/CoreUObject', 'Class'); }
+    foreach (['SophiaPlayerState', 'SocialSystemComponent', 'PersonalTeleportEgg'] as $nativeClass) { $b->native[$nativeClass] = OverlayImport($b->asset, $nativeClass, $b->native['IslandsofInsight'], '/Script/CoreUObject', 'Class'); }
     $b->native['LocationPingInfo'] = OverlayImport($b->asset, 'LocationPingInfo', $b->native['IslandsofInsight'], '/Script/CoreUObject', 'ScriptStruct');
     $markerSlots = 8;
     $f = static fn(float $n): object => FilterExpr('FloatConst', ['Value' => $n]);
@@ -502,6 +502,13 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $b->child('TextBlock', 'SSRadarMarkerDistance' . $marker, [OverlayText('Text', ''), $font(10), FilterEnum('Justification', 'ETextJustify', 'Center'),
             FilterStruct('ColorAndOpacity', 'SlateColor', [$linear('SpecifiedColor', 0.75, 0.94, 0.97, 1)]), FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed')], 108, 108, 52, 16);
     }
+    // The return beacon wears its map pin: in range at its spot, beyond it an orange rim arrow and distance.
+    $b->child('Image', 'SSRadarBeacon', [FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed'), $brush($texture(OVERLAY_BEACON_ICON))], 108, 108, 22, 22);
+    $b->child('Image', 'SSRadarBeaconArrow', [FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed'), $brush($texture('SSBeaconA'))], 108, 108, 14, 14);
+    $b->child('TextBlock', 'SSRadarBeaconDistance', [OverlayText('Text', ''), $font(10), FilterEnum('Justification', 'ETextJustify', 'Center'),
+        FilterStruct('ColorAndOpacity', 'SlateColor', [$linear('SpecifiedColor', 1.0, 0.76, 0.5, 1)]), FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed')], 108, 108, 52, 16);
+    $b->arrayField('Object', 'SSRadarBeaconEggs', []);
+    foreach ($b->class->LoadedProperties as $property) { if ($property->Name === 'SSRadarBeaconEggs') { $property->Inner->PropertyClass = $b->native['Actor']; } }
     foreach (['SSRadarSetSelection', 'SSRadarSetView', 'SSRadarApplyView', 'SSRadarChangeZoom', 'SSRadarCycleSize', 'SSRadarToggleEnabled', 'SSRadarIsSolved', 'SSRadarAcknowledgeMapProgress', 'SSRadarSetMapWidget', 'SSRadarMapRefresh',
         'SSRadarRefreshAvailability', 'SSRadarIsPuzzleAvailable', 'SSRadarRefreshSites', 'SSRadarSitePuzzle', 'SSRadarIsSiteLive', 'SSRadarSiteIcon', 'SSRadarRefreshPentadFocus', 'SSRadarIsPentadRelicVisible', 'SSRadarMatchesPentadFocus', 'SSRadarHandleShortcut', ...array_values($inputCallbacks),
         'SSRadarLoadSettings', 'SSRadarSaveSettings', 'SSRadarRequestSave', 'SSRadarRegisterKeys', 'SSRadarRebind', 'SSRadarResetKeys', 'SSRadarSetHideDone', 'SSRadarApplyIcon', 'SSRadarStartScan', 'SSRadarScan', 'SSRadarIsPointShown', 'SSRadarPruneDisplay', 'SSRadarRender', 'SSRadarRenderMarkers', 'SSRadarInitMaze', 'SSRadarRefreshMaze', 'SSRadarRenderMaze', 'SSRadarUpdate', 'SSRadarTick', 'OnInitialized', 'Construct', 'Destruct'] as $fn) { $b->reserve($fn); }
@@ -1001,27 +1008,22 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $unless($valid($l('Social')), 'Slots'),
         $let('Count', $array('Array_Length', $pings())),
         ['label' => 'Slots']];
-    for ($marker = 0; $marker < $markerSlots; $marker++) {
-        $icon = 'SSRadarMarker' . $marker; $arrow = 'SSRadarMarkerArrow' . $marker; $distance = 'SSRadarMarkerDistance' . $marker;
-        $markers = [...$markers,
-            // Each slot takes the next MapMarker ping; other ping types are skipped.
-            ['label' => 'Find' . $marker], $unless($math('Less_IntInt', $l('Index'), $l('Count')), 'Hide' . $marker),
-            $array('Array_Get', $pings(), $l('Index'), $l('Ping')), $let('Index', $math('Add_IntInt', $l('Index'), $i(1))),
-            $unless($math('EqualEqual_ByteByte', $member('Ping', 'LocationPingInfo', 'PingType'), FilterExpr('ByteConst', ['Value' => 0])), 'Find' . $marker),
-            $let('MarkerLoc', $member('Ping', 'LocationPingInfo', 'Loc')),
+    // One mark's code, from its world position in MarkerLoc: the icon at its spot in range, else
+    // the rim arrow and distance.
+    $place = static fn(string $key, string $icon, string $arrow, string $distance): array => [
             $let('DX', $math('Subtract_FloatFloat', $member('MarkerLoc', 'Vector', 'X'), $state('SSRadarPlayerX'))),
             $let('DY', $math('Subtract_FloatFloat', $member('MarkerLoc', 'Vector', 'Y'), $state('SSRadarPlayerY'))),
             // Heading-up screen offsets in cm, +X right and +Y down, as the puzzle pins use.
             $let('RightCm', $math('Subtract_FloatFloat', $math('Multiply_FloatFloat', $l('DY'), $l('Cos')), $math('Multiply_FloatFloat', $l('DX'), $l('Sin')))),
             $let('DownCm', $math('Multiply_FloatFloat', $math('Add_FloatFloat', $math('Multiply_FloatFloat', $l('DX'), $l('Cos')), $math('Multiply_FloatFloat', $l('DY'), $l('Sin'))), $f(-1))),
             $let('Distance', $math('Sqrt', $math('Add_FloatFloat', $math('Multiply_FloatFloat', $l('RightCm'), $l('RightCm')), $math('Multiply_FloatFloat', $l('DownCm'), $l('DownCm'))))),
-            $unless($math('LessEqual_FloatFloat', $l('Distance'), $state('SSRadarViewRadiusCm')), 'Far' . $marker),
+            $unless($math('LessEqual_FloatFloat', $l('Distance'), $state('SSRadarViewRadiusCm')), 'Far' . $key),
             $b->method($state($icon), 'Widget', 'SetRenderTranslation', [$makeVec(
                 $math('Multiply_FloatFloat', $l('RightCm'), $math('Divide_FloatFloat', $f(96), $state('SSRadarViewRadiusCm'))),
                 $math('Multiply_FloatFloat', $l('DownCm'), $math('Divide_FloatFloat', $f(96), $state('SSRadarViewRadiusCm'))))]),
-            $visible($icon, 3), $visible($arrow, 1), $visible($distance, 1), $jump('Next' . $marker),
+            $visible($icon, 3), $visible($arrow, 1), $visible($distance, 1), $jump('Next' . $key),
             // Beyond the range: an arrow on the rim pointing at the marker, its distance just inside.
-            ['label' => 'Far' . $marker],
+            ['label' => 'Far' . $key],
             $let('UnitX', $math('Divide_FloatFloat', $l('RightCm'), $l('Distance'))), $let('UnitY', $math('Divide_FloatFloat', $l('DownCm'), $l('Distance'))),
             $b->method($state($arrow), 'Widget', 'SetRenderTranslation', [$makeVec($math('Multiply_FloatFloat', $l('UnitX'), $f(98)), $math('Multiply_FloatFloat', $l('UnitY'), $f(98)))]),
             $b->method($state($arrow), 'Widget', 'SetRenderTransformAngle', [$math('DegAtan2', $l('UnitX'), $math('Multiply_FloatFloat', $l('UnitY'), $f(-1)))]),
@@ -1031,15 +1033,35 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
             $let('DZ', $math('Subtract_FloatFloat', $member('MarkerLoc', 'Vector', 'Z'), $state('SSRadarPlayerZ'))),
             $let('LabelCm', $math('Sqrt', $math('Add_FloatFloat', $math('Multiply_FloatFloat', $l('Distance'), $l('Distance')), $math('Multiply_FloatFloat', $l('DZ'), $l('DZ'))))),
             $let('Meters', $math('Round', $math('Divide_FloatFloat', $l('LabelCm'), $f(100)))),
-            $unless($math('Less_IntInt', $l('Meters'), $i(1000)), 'Km' . $marker),
-            $setText($distance, $concat($intText($l('Meters')), $str(' m'))), $jump('Shown' . $marker),
-            ['label' => 'Km' . $marker], $let('Tenths', $math('Round', $math('Divide_FloatFloat', $l('LabelCm'), $f(10000)))),
+            $unless($math('Less_IntInt', $l('Meters'), $i(1000)), 'Km' . $key),
+            $setText($distance, $concat($intText($l('Meters')), $str(' m'))), $jump('Shown' . $key),
+            ['label' => 'Km' . $key], $let('Tenths', $math('Round', $math('Divide_FloatFloat', $l('LabelCm'), $f(10000)))),
             $setText($distance, $concat($concat($intText($math('Divide_IntInt', $l('Tenths'), $i(10))), $str('.')), $concat($intText($math('Percent_IntInt', $l('Tenths'), $i(10))), $str(' km')))),
-            ['label' => 'Shown' . $marker], $visible($icon, 1), $visible($arrow, 3), $visible($distance, 3), $jump('Next' . $marker),
+            ['label' => 'Shown' . $key], $visible($icon, 1), $visible($arrow, 3), $visible($distance, 3), $jump('Next' . $key)];
+    for ($marker = 0; $marker < $markerSlots; $marker++) {
+        $icon = 'SSRadarMarker' . $marker; $arrow = 'SSRadarMarkerArrow' . $marker; $distance = 'SSRadarMarkerDistance' . $marker;
+        $markers = [...$markers,
+            // Each slot takes the next MapMarker ping; other ping types are skipped.
+            ['label' => 'Find' . $marker], $unless($math('Less_IntInt', $l('Index'), $l('Count')), 'Hide' . $marker),
+            $array('Array_Get', $pings(), $l('Index'), $l('Ping')), $let('Index', $math('Add_IntInt', $l('Index'), $i(1))),
+            $unless($math('EqualEqual_ByteByte', $member('Ping', 'LocationPingInfo', 'PingType'), FilterExpr('ByteConst', ['Value' => 0])), 'Find' . $marker),
+            $let('MarkerLoc', $member('Ping', 'LocationPingInfo', 'Loc')),
+            ...$place((string)$marker, $icon, $arrow, $distance),
             ['label' => 'Hide' . $marker], $visible($icon, 1), $visible($arrow, 1), $visible($distance, 1),
             ['label' => 'Next' . $marker]];
     }
-    $b->define('SSRadarRenderMarkers', [], ['Controller' => 'Object', 'State' => 'Object', 'Social' => 'Object', 'Ping' => 'Struct', 'MarkerLoc' => 'Struct',
+    // The return beacon is the player's PersonalTeleportEgg actor; there is at most one.
+    $markers = [...$markers,
+        $b->call('GameplayStatics', 'GetAllActorsOfClass', [FilterExpr('Self'), FilterExpr('ObjectConst', ['Value' => $b->native['PersonalTeleportEgg']]), $state('SSRadarBeaconEggs')]),
+        $unless($math('Greater_IntInt', $array('Array_Length', $state('SSRadarBeaconEggs')), $i(0)), 'HideBeacon'),
+        $array('Array_Get', $state('SSRadarBeaconEggs'), $i(0), $l('Egg')),
+        $array('Array_Clear', $state('SSRadarBeaconEggs')),
+        $unless($valid($l('Egg')), 'HideBeacon'),
+        $let('MarkerLoc', $b->method($l('Egg'), 'Actor', 'K2_GetActorLocation', [], FilterPointer($fn, 'MarkerLoc'))),
+        ...$place('Beacon', 'SSRadarBeacon', 'SSRadarBeaconArrow', 'SSRadarBeaconDistance'),
+        ['label' => 'HideBeacon'], $visible('SSRadarBeacon', 1), $visible('SSRadarBeaconArrow', 1), $visible('SSRadarBeaconDistance', 1),
+        ['label' => 'NextBeacon']];
+    $b->define('SSRadarRenderMarkers', [], ['Controller' => 'Object', 'State' => 'Object', 'Social' => 'Object', 'Egg' => 'Object', 'Ping' => 'Struct', 'MarkerLoc' => 'Struct',
         'Count' => 'Int', 'Index' => 'Int', 'Meters' => 'Int', 'Tenths' => 'Int', 'Sin' => 'Float', 'Cos' => 'Float', 'DX' => 'Float', 'DY' => 'Float',
         'RightCm' => 'Float', 'DownCm' => 'Float', 'Distance' => 'Float', 'UnitX' => 'Float', 'UnitY' => 'Float', 'DZ' => 'Float', 'LabelCm' => 'Float'], $markers);
     foreach ($b->asset->Exports[$fn - 1]->LoadedProperties as $property) {

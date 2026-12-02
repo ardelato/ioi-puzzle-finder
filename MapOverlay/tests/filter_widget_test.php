@@ -67,7 +67,37 @@ try {
     $details = json_decode(file_get_contents($manifest), false, 512, JSON_THROW_ON_ERROR);
     $generatedText = file_get_contents($output);
     CheckFilter(str_contains($generatedText, 'SSRadarIsSiteLive') && str_contains($generatedText, 'Show daily puzzles') && !str_contains($generatedText, 'Show possible sites'), 'Map site markers must ask the radar whether a random-spot puzzle stands on them.');
-    CheckFilter(count($details->functionNames) === 65 && count($details->checkboxNames) === 30, 'Filter manifest lost functions or controls.');
+    CheckFilter(count($details->functionNames) === 66 && count($details->checkboxNames) === 30, 'Filter manifest lost functions or controls.');
+    // The return beacon: a hidden Great Pearl whose own marker is the beacon's pin.
+    $generatedExports = array_column($generated->Exports, null, 'ObjectName');
+    $generatedImport = static function (string $name) use ($generated): ?object {
+        foreach ($generated->Imports as $import) { if ($import->ObjectName === $name) { return $import; } }
+        return null;
+    };
+    CheckFilter($details->returnBeacon->function === 'SSOverlayBeacon' && isset($generatedExports['SSOverlayBeacon']) && $generatedImport('PersonalTeleportEgg') !== null
+        && $generatedImport('BP_Core_C')?->ClassName === 'BlueprintGeneratedClass' && $generatedImport('SSBeacon0')?->ClassName === 'Texture2D', 'The map must find the return beacon and give it a travel point and its own icon.');
+    $beaconCode = json_encode($generatedExports['SSOverlayBeacon']->ScriptBytecode, JSON_THROW_ON_ERROR);
+    foreach (['position', 'mapTex', 'MarkerName', 'VisibleOnMap'] as $member) {
+        CheckFilter(str_contains($beaconCode, '"Path":["' . $member . '"]'), "The beacon pin must set {$member}.");
+    }
+    CheckFilter(str_contains($beaconCode, '"VirtualFunctionName":"BP_GetDestination"') && str_contains($beaconCode, '"Value":"Return Beacon"'), 'The travel point must arrive at the beacon and carry its name.');
+    $nameOfCall = static fn(object $call): string => $generated->Imports[-1 - $call->StackNode]->ObjectName;
+    $callsIn = static function (array $code) use ($nameOfCall): array {
+        $names = [];
+        $walk = static function (mixed $value) use (&$walk, &$names, $nameOfCall): void {
+            if (is_object($value)) {
+                if (isset($value->StackNode) && is_int($value->StackNode) && $value->StackNode < 0) { $names[] = $nameOfCall($value); }
+                foreach ((array)$value as $child) { $walk($child); }
+            } elseif (is_array($value)) { foreach ($value as $child) { $walk($child); } }
+        };
+        $walk($code);
+        return $names;
+    };
+    // A marker that goes away while the map is open crashes the game.
+    CheckFilter(!in_array('K2_DestroyActor', $callsIn($generatedExports['SSOverlayBeacon']->ScriptBytecode), true)
+        && in_array('K2_DestroyActor', $callsIn($generatedExports['SSOverlayDropPins']->ScriptBytecode), true), 'The travel point may only be destroyed once the map has closed.');
+    $legendBeacon = array_column($generatedExports['SSOverlayLegendBeacon']->Data ?? [], null, 'Name');
+    CheckFilter(($legendBeacon['IconName']->CultureInvariantString ?? '') === 'RETURN BEACON (FAST TRAVEL)' && $generated->Imports[-1 - $legendBeacon['IconTexture']->Value]->ObjectName === 'SSBeacon0', 'The Legend must name the return beacon pin.');
     CheckFilter($details->liveProgressFunction === 'SSOverlayRefreshProgress' && $details->liveProgressBudget === 64 && $details->liveProgressIntervalSeconds === 0.25, 'Live map progress must use bounded selected-type checks.');
     CheckFilter($details->initializationFunction === 'OnInitialized' && in_array('OnInitialized', $details->functionNames, true), 'Fresh widgets must reconcile marker visibility with their displayed defaults.');
     CheckFilter($details->selectionMode === 'any-or-none' && $details->selectionMask === 'SSRadarSelectedMask' && $details->buttonNames === ['SSOverlayButtonNone', 'SSOverlayRadarRange0', 'SSOverlayRadarRange1', 'SSOverlayRadarRange2', 'SSOverlayRadarRange3', 'SSOverlayRadarSize0', 'SSOverlayRadarSize1', 'SSOverlayRadarSize2', 'SSOverlayKeysReset'] && !in_array('SSOverlayTypesAll', $details->functionNames, true), 'Selector must provide multi-type selection, clearing and radar view controls.');

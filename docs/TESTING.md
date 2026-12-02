@@ -29,6 +29,15 @@ ordinary save backup before testing; no debug save or console command is needed.
   distance, turning as you turn. Untick every type: the compass should stay up
   with only the markers. Remove the markers and check they leave the compass
   while it stays up.
+- Place a return beacon (look straight down and place a marker), then walk
+  about 100 metres away. The compass should show an orange arrow on the rim
+  with the distance, and the orange marker icon once the beacon is in range.
+  Open the map: an orange marker arrow should stand where the beacon is, and
+  the Legend tab should list **Return beacon (fast travel)**. Hold the mouse
+  on the pin: the game's fast travel prompt should fill and put you at the
+  beacon, with the map closed. Check a Great Pearl still fast travels as
+  before, and that after restarting the game (which removes the beacon) the
+  map and compass show no beacon.
 - After a few seconds of play, open the map and tick a Hub type (e.g.
   Matchbox). Only currently active Hub puzzles should appear, with no brief
   burst of extra pins.

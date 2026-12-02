@@ -55,6 +55,8 @@ more helpers are on the way.
   you're on.
 - 🧭 **Your own map markers** always show on the compass, with the distance to
   far-away ones.
+- 🟠 **Your return beacon** shows on the map and the compass, and you can fast
+  travel to it from the map.
 - ⌨️ **Your keys, your settings.** Rebind the compass keys, and everything you
   pick is remembered next time you play.
 
@@ -202,6 +204,9 @@ doesn't check the game's own bindings, so avoid keys you use to play.
 - **^** / **v** mark puzzles more than 10 metres above or below you.
 - Your custom map markers always appear: in range at their position, farther
   away as a cyan arrow on the rim with their distance.
+- Your return beacon always appears too, as an orange marker arrow: in range at
+  its position, farther away as an orange arrow on the rim with its distance.
+  On the map, hold the mouse on its pin to fast travel to it.
 - The compass hides during menus and puzzle input, and comes back afterwards.
 
 ### Saved settings

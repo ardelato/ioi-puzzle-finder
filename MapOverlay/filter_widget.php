@@ -69,7 +69,7 @@ function FilterExprSize(object $expression): int
 {
     $token = explode(',', substr($expression->{'$type'}, strrpos($expression->{'$type'}, '.') + 1))[0];
     return match ($token) {
-        'EX_Nothing', 'EX_Self', 'EX_True', 'EX_False', 'EX_EndOfScript' => 1,
+        'EX_Nothing', 'EX_Self', 'EX_True', 'EX_False', 'EX_EndOfScript', 'EX_NoObject' => 1,
         'EX_IntConst', 'EX_FloatConst', 'EX_Jump' => 5,
         'EX_ByteConst' => 2,
         'EX_NameConst' => 13,
@@ -361,6 +361,7 @@ function FilterRefreshCode(int $owner, int $function, array $native, array $type
             ['label' => 'Next_' . $key]);
     }
     return FilterCompileCode([...$code,
+        FilterCall($native['Beacon'], [], 'LocalFinalFunction'),
         FilterExpr('Let', ['Value' => FilterPointer($owner, 'SSOverlayProgressCursor'), 'Variable' => $state('SSOverlayProgressCursor'), 'Expression' => $int(0)]),
         ...FilterReturn(),
     ]);
@@ -558,10 +559,11 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $renderPoints ??= array_map(static fn(object $point): array => (array)$point, ExpandOverlayMarkers($document));
     $pinData = OverlayPinData($renderPoints, array_map(static fn(array $filter): string => $filter['key'], $typeFilters));
     $pool = AddOverlayPinPool($asset, $class, $default, $classIndex, $functionTemplate, ['IntProperty' => $intTemplate, 'BoolProperty' => $boolTemplate,
-        'ObjectProperty' => $objectTemplate, 'ArrayProperty' => $arrayTemplate], $native, $pinData);
+        'ObjectProperty' => $objectTemplate, 'ArrayProperty' => $arrayTemplate, 'StructProperty' => $propertyTemplates['StructProperty']], $native, $pinData);
     $native['SetPin'] = $pool['SetPin'];
     $native['HidePins'] = $pool['HidePins'];
     $native['PinVisible'] = $pool['PinVisible'];
+    $native['Beacon'] = $pool['Beacon'];
     $liveFunctions = AddOverlayLiveProgress($asset, $class, $default, $classIndex, $functionTemplate, $intTemplate, $native);
     $refreshIndex = count($asset->Exports) + 1;
     $refreshName = 'SSOverlayRefresh';
@@ -571,7 +573,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $class->FuncMap[] = [$refreshName, $refreshIndex];
     array_unshift($class->Children, $refreshIndex);
 
-    $functions = ['SSOverlayFindRadar', 'SSOverlaySyncRadarView', 'SSOverlayPublishRadar', 'SSOverlayHidePins', 'SSOverlayPinVisible', 'SSOverlaySetPin', ...$liveFunctions, $refreshName];
+    $functions = ['SSOverlayFindRadar', 'SSOverlaySyncRadarView', 'SSOverlayPublishRadar', 'SSOverlayHidePins', 'SSOverlayPinVisible', 'SSOverlaySetPin', 'SSOverlayBeacon', ...$liveFunctions, $refreshName];
     $bindings = $asset->Exports[$byName['ComponentDelegateBinding_0'] - 1];
     foreach ($bindings->Data as $bindingField) { if ($bindingField->Name === 'ComponentDelegateBindings') { $delegateBindings = $bindingField; } }
     if (!isset($delegateBindings)) { throw new RuntimeException('Map widget has no component delegate binding list.'); }
@@ -624,6 +626,43 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         throw new RuntimeException('Expected the map legend list inside the Legend_Panel canvas.');
     }
     $items = $offsetsOf($asset->Exports[$slotOf($legendItems) - 1]);
+    // The Legend gains a line for the return beacon's pin: a copy of the custom map marker's
+    // line with the beacon's icon and name, placed under the Great Pearl's line.
+    $legendSlots = null;
+    foreach ($legendItems->Data as $field) { if ($field->Name === 'Slots') { $legendSlots = $field; } }
+    $markerRow = null;
+    $pearlAt = null;
+    foreach ($legendSlots->Value ?? [] as $at => $slotRef) {
+        $content = null;
+        foreach ($asset->Exports[$slotRef->Value - 1]->Data as $field) { if ($field->Name === 'Content') { $content = $field->Value; } }
+        if (!is_int($content) || $content <= 0) { continue; }
+        foreach ($asset->Exports[$content - 1]->Data as $field) {
+            if ($field->Name === 'IconTexture' && is_int($field->Value) && $field->Value < 0 && $asset->Imports[-1 - $field->Value]->ObjectName === 'MapMarker') { $markerRow = [$slotRef->Value, $content]; }
+            if ($field->Name === 'IconName' && str_contains(strtoupper((string)($field->CultureInvariantString ?? '')), 'PEARL')) { $pearlAt = $at; }
+        }
+    }
+    if ($legendSlots === null || $markerRow === null) { throw new RuntimeException('Expected the custom map marker line in the map legend.'); }
+    $beaconTexturePackage = OverlayImport($asset, '/Game/ASophia/UI/HUD/Markers/Textures/' . OVERLAY_BEACON_ICON, 0, '/Script/CoreUObject', 'Package');
+    $beaconTexture = OverlayImport($asset, OVERLAY_BEACON_ICON, $beaconTexturePackage, '/Script/Engine', 'Texture2D');
+    $beaconSlotIndex = count($asset->Exports) + 1;
+    $beaconRowIndex = $beaconSlotIndex + 1;
+    $beaconSlot = unserialize(serialize($asset->Exports[$markerRow[0] - 1]));
+    $beaconRow = unserialize(serialize($asset->Exports[$markerRow[1] - 1]));
+    $beaconSlot->{'$index'} = $beaconSlotIndex;
+    $beaconSlot->ObjectName = 'SSOverlayLegendBeaconSlot';
+    $beaconRow->{'$index'} = $beaconRowIndex;
+    $beaconRow->ObjectName = 'SSOverlayLegendBeacon';
+    foreach ($beaconSlot->Data as $field) { if ($field->Name === 'Content') { $field->Value = $beaconRowIndex; } }
+    $beaconSlot->CreateBeforeSerializationDependencies = [$beaconRowIndex];
+    foreach ($beaconRow->Data as $field) {
+        if ($field->Name === 'Slot') { $field->Value = $beaconSlotIndex; }
+        if ($field->Name === 'IconTexture') { $field->Value = $beaconTexture; }
+        if ($field->Name === 'IconName') { $field->Namespace = ''; $field->Value = 'SSOverlayLegendBeacon'; $field->CultureInvariantString = 'RETURN BEACON (FAST TRAVEL)'; }
+    }
+    $beaconRow->CreateBeforeSerializationDependencies = [$beaconTexture, $beaconSlotIndex];
+    array_push($asset->Exports, $beaconSlot, $beaconRow);
+    array_splice($legendSlots->Value, $pearlAt === null ? count($legendSlots->Value) : $pearlAt + 1, 0, [OverlayProperty('Object', '0', $beaconSlotIndex)]);
+    $legendItems->CreateBeforeSerializationDependencies[] = $beaconSlotIndex;
     $backgroundSlot = $asset->Exports[$slotOf($asset->Exports[$byName['Border_76'] - 1]) - 1];
     if ($backgroundSlot->OuterIndex !== $legendIndex) { throw new RuntimeException('Expected the legend background inside Legend_Panel.'); }
     $tabHeight = 34.0;
@@ -1573,6 +1612,8 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         'visibilityRule' => 'selected type matches AND (static OR hub OR random-spot sites enabled) AND a random-spot site holds a live unsolved puzzle of a selected type (radar SSRadarIsSiteLive) AND puzzle is not live-completed AND Pentad relic belongs to the active positive puzzle ID without positive collected proof AND verified dynamic Hub puzzle is available when native authority is ready; none selected hides every overlay marker', 'selectionMode' => 'any-or-none', 'selectionMask' => 'SSRadarSelectedMask', 'typeBits' => array_combine(array_column($typeFilters, 'key'), array_map(static fn(array $filter): int => OverlayTypeBit($filter['key']), $typeFilters)), 'nativeProperty' => 'MarkerEmitter.Marker.VisibleOnMap',
         'pins' => ['count' => count($pinData['x']), 'groups' => count($pinData['groupStart']) - 1, 'zonesPerType' => OVERLAY_PIN_ZONES, 'members' => count($pinData['members']),
             'visibilityFunction' => 'SSOverlayPinVisible', 'setFunction' => 'SSOverlaySetPin', 'hideFunction' => 'SSOverlayHidePins', 'dropFunction' => 'SSOverlayDropPins', 'hostTag' => OVERLAY_PIN_HOST],
+        'returnBeacon' => ['function' => 'SSOverlayBeacon', 'actorClass' => 'PersonalTeleportEgg', 'travelPointClass' => '/Game/ASophia/GameObjects/Core/BP_Core.BP_Core_C',
+            'icon' => OVERLAY_BEACON_ICON, 'name' => OVERLAY_BEACON_NAME, 'legendRow' => 'SSOverlayLegendBeacon', 'runtimeVerified' => true],
         'pentadFocusField' => 'SSRadarFocusPuzzleId', 'pentadFocusRefreshFunction' => 'SSRadarRefreshPentadFocus', 'pentadVisibilityQuery' => 'SSRadarIsPentadRelicVisible',
         'hubAvailabilityQuery' => 'SSRadarIsPuzzleAvailable', 'hubAvailabilityRefreshFunction' => 'SSRadarRefreshAvailability',
         'liveProgressFunction' => 'SSOverlayRefreshProgress', 'liveProgressBudget' => 64, 'liveProgressIntervalSeconds' => 0.25, 'liveProgressQuery' => 'SSRadarIsSolved',
