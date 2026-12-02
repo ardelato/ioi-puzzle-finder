@@ -17,7 +17,7 @@ ordinary save backup before testing; no debug save or console command is needed.
   categories sharing those types should show a half-filled tick. Untick one
   of its types under another category and check the tick changes in both
   places. **All** should tick every type; with a search typed, **All** and
-  **Clear** should change only the types listed.
+  **Clear** should change only the types the search matches.
 - Scroll the puzzle list to both ends. The wheel should stay with the list
   while the pointer is over it, without zooming the world map.
 - Enable the compass, close the map and move/turn. Check F8, F3, F4 and F10,
