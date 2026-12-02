@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The Puzzles tab's **CATEGORIES** line has an arrow of its own: click it to
+  close every open category at once, or to open them all when none is open.
+  Ticks don't change.
+
 ## 0.4.0 (2026-12-01)
 
 - The Puzzles tab now lists the players' puzzle categories (Wall Slabs,
