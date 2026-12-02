@@ -65,13 +65,13 @@ more helpers are on the way.
 ### On the map
 
 <div align="center">
-  <img src="docs/images/map-puzzles.jpg" alt="The world map of Serene Deluge with gold-rimmed puzzle pins across its islands, and the Puzzles tab listing the zone's types with how many are left of each" width="800">
+  <img src="docs/images/map-puzzles.jpg" alt="The world map of Serene Deluge with the Perspective category ticked and Hide landmarks on: puzzle pins across the zone with none of the game's own icons over them, and the Puzzles tab listing the categories with how many puzzles are left in each" width="800">
 </div>
 
 ### Daily puzzles
 
 <div align="center">
-  <img src="docs/images/map-daily.jpg" alt="The world map of Verdant Glen with Logic Grid ticked and Show daily puzzles on: Logic Grid pins in dark discs, gold-rimmed for the ones that never move and teal-rimmed for the ones out today" width="800">
+  <img src="docs/images/map-daily.jpg" alt="The world map of Verdant Glen with Logic Grid ticked and Show daily puzzles on: Logic Grid pins in dark discs among the game's landmark icons, gold-rimmed for the ones that never move and teal-rimmed for the ones out today" width="800">
   <br>
   <sub>Logic Grid ticked with <b>Show daily puzzles</b> on. Gold rims are Logic Grids that never move; teal rims are the ones the game has out right now, at a fixed spot or a random one.</sub>
 </div>
@@ -83,6 +83,26 @@ more helpers are on the way.
 | Ticked puzzle types | Your map markers |
 | :---: | :---: |
 | <img src="docs/images/compass-types.jpg" alt="The compass showing six ticked puzzle types as gold- and teal-rimmed pins, with a ^ mark on one above you" width="220"> | <img src="docs/images/compass-markers.jpg" alt="The compass with three cyan arrows on its rim labelled 420 m, 1.2 km and 680 m, plus puzzle pins inside the ring" width="220"> |
+
+</div>
+
+### Sightseers
+
+<div align="center">
+
+| The photo to pick up | Holding it |
+| :---: | :---: |
+| <img src="docs/images/sightseer-photo.jpg" alt="A round floating photo beside a waterfall, with the compass in the lower-left corner showing a teal Sightseer pin at its centre" width="400"> | <img src="docs/images/sightseer-held.jpg" alt="Holding the photo, shown in the lower-right corner, in front of cliffs and floating orbs. The compass has dropped its other pins and shows one gold arrow on its rim labelled 71 m" width="400"> |
+
+</div>
+
+### Return beacon
+
+<div align="center">
+
+| On the compass | On the map |
+| :---: | :---: |
+| <img src="docs/images/beacon-compass.jpg" alt="A river between cliffs with the beacon's orange beam in the distance. The compass shows an orange arrow on its rim labelled 102 m" width="400"> | <img src="docs/images/beacon-map.jpg" alt="The world map of Serene Deluge with an orange marker arrow where the beacon stands and the game's Hold to fast travel prompt under it" width="400"> |
 
 </div>
 
@@ -195,7 +215,7 @@ choices, and the compass keys.
 
 | The Puzzles tab | The Compass tab |
 | :---: | :---: |
-| <img src="docs/images/puzzles-tab.jpg" alt="The Puzzles tab for Verdant Glen: 465 left at the end of the zone line, a search box, the puzzle types with how many are left of each, Logic Grid ticked, and the Show daily puzzles and Hide completed switches below" width="300"> | <img src="docs/images/compass-tab.jpg" alt="The Compass tab: Show puzzle compass, range and size choices, and the Keys section with F8, F3, F4 and F10 and a Reset button" width="300"> |
+| <img src="docs/images/puzzles-tab.jpg" alt="The Puzzles tab for Verdant Glen: 581 left at the end of the zone line, a search box, the All and Clear buttons, the categories with how many are left in each, Wall Slabs opened to its two types, Perspective ticked and others half-ticked, and the Show daily puzzles, Hide completed and Hide landmarks switches below" width="300"> | <img src="docs/images/compass-tab.jpg" alt="The Compass tab: Show puzzle compass, range and size choices, and the Keys section with F8, F3, F4 and F10 and a Reset button, just after a reset" width="300"> |
 
 </div>
 
