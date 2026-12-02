@@ -1285,7 +1285,11 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         // Unknown zone (0) lists every type.
         $slot = OverlayCatalogSlot($filter['key']);
         array_push($zoneCode,
-            FilterExpr('LetBool', ['VariableExpression' => $zl('Done'), 'AssignmentExpression' => FilterExpr('False')]),
+            // With Hide completed on, a known zone's rows wait for its counts: a row that showed while
+            // counting and then left would move every row below it.
+            FilterExpr('LetBool', ['VariableExpression' => $zl('Done'), 'AssignmentExpression' => FilterCall($native['BooleanAND'], [
+                FilterCall($native['BooleanAND'], [FilterVariable($classIndex, 'SSOverlayView_hideDone', true), FilterCall($native['Not_PreBool'], [$zl('CountsValid')])]),
+                FilterCall($native['Greater_IntInt'], [$zoneState(), FilterExpr('IntConst', ['Value' => 0])])])]),
             FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'DoneReady_' . $filter['key'], 'BooleanExpression' => FilterCall($native['BooleanAND'], [FilterVariable($classIndex, 'SSOverlayView_hideDone', true), $zl('CountsValid')])]),
             // Nothing left to go solve right now is completed, daily or not: the row comes back
             // by itself when a rotation brings more.
@@ -1379,14 +1383,16 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $clet('Header', $str('Zone not detected')), $clet('Status', $str('Pins and counts need a selected zone')), $clet('ZoneCountText', $str('')),
         FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'HeaderReady', 'BooleanExpression' => FilterCall($native['Greater_IntInt'], [$cl('Zone'), FilterExpr('IntConst', ['Value' => 0])])]),
         $clet('ZoneName', FilterVariable($classIndex, 'SSOverlayZoneLabel', true)),
-        $clet('Header', $cl('ZoneName')), $clet('Status', $str('Counting puzzles...')),
+        // Counting shows where the count lands, so nothing below the zone line moves.
+        // Dots only: a word there runs into the longest zone names.
+        $clet('Header', $cl('ZoneName')), $clet('Status', $str('')), $clet('ZoneCountText', $str('...')),
         FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'HeaderZone', 'BooleanExpression' => FilterCall($native['EqualEqual_IntInt'], [$cl('CountZone'), $cl('Zone')])]),
-        $clet('ZoneCountText', $concat(FilterCall($native['Conv_IntToString'], [$cl('LeftSum')]), $str(' left'))), $clet('Status', $str('')),
+        $clet('ZoneCountText', $concat(FilterCall($native['Conv_IntToString'], [$cl('LeftSum')]), $str(' left'))),
         ['label' => 'HeaderZone'],
         ['label' => 'HeaderReady'],
         $clet('LabelText', FilterCall($native['Conv_StringToText'], [$cl('ZoneCountText')])),
         FilterContext(FilterVariable($classIndex, 'SSOverlayZoneCount', true), FilterCall($native['SetText'], [$cl('LabelText')], 'FinalFunction'), $voidPointer),
-        // The status line only holds a message; once counted it folds away.
+        // The status line only says there's no zone; with one it folds away.
         FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'StatusShown', 'BooleanExpression' => FilterCall($native['EqualEqual_IntInt'], [FilterCall($native['Len'], [$cl('Status')]), FilterExpr('IntConst', ['Value' => 0])])]),
         $show('SSOverlayZoneStatus', 1), FilterExpr('Jump', ['CodeOffset' => 0, '__target' => 'StatusDone']),
         ['label' => 'StatusShown'], $show('SSOverlayZoneStatus', 0), ['label' => 'StatusDone'],
