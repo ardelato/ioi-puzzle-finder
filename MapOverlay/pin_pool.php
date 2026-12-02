@@ -84,7 +84,7 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
     foreach (['Array_Add', 'Array_Set'] as $method) {
         $native[$method] ??= OverlayImport($asset, $method, $native['KismetArrayLibrary'], '/Script/CoreUObject', 'Function');
     }
-    foreach (['GreaterEqual_IntInt', 'MakeVector', 'Subtract_IntInt', 'Greater_IntInt', 'Not_PreBool'] as $method) {
+    foreach (['GreaterEqual_IntInt', 'MakeVector', 'Subtract_IntInt', 'Greater_IntInt', 'Not_PreBool', 'NotEqual_ObjectObject'] as $method) {
         $native[$method] ??= OverlayImport($asset, $method, $native['KismetMathLibrary'], '/Script/CoreUObject', 'Function');
     }
     $native['Conv_StringToText'] ??= OverlayImport($asset, 'Conv_StringToText', $native['KismetTextLibrary'], '/Script/CoreUObject', 'Function');
@@ -208,6 +208,51 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
     $member = static fn(object $emitter, string $name): object => FilterExpr('StructMemberContext', ['StructMemberExpression' => FilterPointer($native['LocationMarkerData'], $name), 'StructExpression' => $markerOf($emitter)]);
     $setMember = static fn(object $emitter, string $name, object $v): object => FilterExpr('Let', ['Value' => FilterPointer($native['LocationMarkerData'], $name), 'Variable' => $member($emitter, $name), 'Expression' => $v]);
 
+    // SSOverlayLandmarksRefresh(Hide): the game draws its own map icons over every pin and has
+    // no draw order to change, so "Hide landmarks" hides every map marker the world shows
+    // (Enclaves, Trials, Pillars, Monoliths, Great Pearls and the rest) and remembers which, so
+    // they can be shown again exactly. The world is searched once, when the hiding starts, and
+    // only while the pins' own emitters are hidden, so it never takes one of them. The icons
+    // come back when the switch goes off and when the map closes: the list lives in this
+    // widget, and nothing may stay hidden that a later widget could not put back.
+    $arrayField('Object', 'SSOverlayLandmarks', [], $native['MarkerEmitter']);
+    $class->LoadedProperties[] = $field('Bool', 'SSOverlayLandmarksHidden');
+    $fn = count($asset->Exports) + 1;
+    $l = static fn(string $n): object => FilterVariable($fn, $n);
+    $let = static fn(string $n, object $v): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $l($n), 'Expression' => $v]);
+    $setVisible = static fn(bool $v): object => FilterExpr('LetBool', ['VariableExpression' => $member($l('Emitter'), 'VisibleOnMap'), 'AssignmentExpression' => FilterExpr($v ? 'True' : 'False')]);
+    $landmarksHidden = static fn(bool $v): object => FilterExpr('LetBool', ['VariableExpression' => $s('SSOverlayLandmarksHidden'), 'AssignmentExpression' => FilterExpr($v ? 'True' : 'False')]);
+    $landmarks = $append('SSOverlayLandmarksRefresh', [$field('Bool', 'Hide', 'CPF_Parm'), $field('Int', 'Index'), $field('Object', 'Other', 'CPF_None', $native['Actor']), $field('Object', 'Emitter', 'CPF_None', $native['MarkerEmitter'])], [
+        $let('Index', $int(0)),
+        $unless($l('Hide'), 'Show'),
+        $unless($call('Not_PreBool', [$s('SSOverlayLandmarksHidden')]), 'Done'),
+        $landmarksHidden(true),
+        $call('GetAllActorsOfClass', [FilterExpr('Self'), FilterExpr('ObjectConst', ['Value' => $native['Actor']]), $s('SSOverlayPinHosts')]),
+        ['label' => 'Loop'],
+        $unless($call('Less_IntInt', [$l('Index'), $call('Array_Length', [$s('SSOverlayPinHosts')])]), 'Hidden'),
+        $call('Array_Get', [$s('SSOverlayPinHosts'), $l('Index'), $l('Other')]),
+        $unless($call('IsValid', [$l('Other')]), 'Next'),
+        // The return beacon's pin is the player's own, not a landmark.
+        $unless($call('NotEqual_ObjectObject', [$l('Other'), $s('SSOverlayBeaconPoint')]), 'Next'),
+        $let('Emitter', FilterContext($l('Other'), FilterCall($native['GetComponentByClass'], [FilterExpr('ObjectConst', ['Value' => $native['MarkerEmitter']])], 'FinalFunction'), FilterPointer($fn, 'Emitter'))),
+        $unless($call('IsValid', [$l('Emitter')]), 'Next'),
+        $unless($member($l('Emitter'), 'VisibleOnMap'), 'Next'),
+        $setVisible(false),
+        $call('Array_Add', [$s('SSOverlayLandmarks'), $l('Emitter')]),
+        ['label' => 'Next'], $let('Index', $call('Add_IntInt', [$l('Index'), $int(1)])), $jump('Loop'),
+        ['label' => 'Hidden'], $call('Array_Clear', [$s('SSOverlayPinHosts')]), $jump('Done'),
+        ['label' => 'Show'],
+        $unless($s('SSOverlayLandmarksHidden'), 'Done'),
+        ['label' => 'ShowLoop'],
+        $unless($call('Less_IntInt', [$l('Index'), $call('Array_Length', [$s('SSOverlayLandmarks')])]), 'Shown'),
+        $call('Array_Get', [$s('SSOverlayLandmarks'), $l('Index'), $l('Emitter')]),
+        $unless($call('IsValid', [$l('Emitter')]), 'ShowNext'),
+        $setVisible(true),
+        ['label' => 'ShowNext'], $let('Index', $call('Add_IntInt', [$l('Index'), $int(1)])), $jump('ShowLoop'),
+        ['label' => 'Shown'], $call('Array_Clear', [$s('SSOverlayLandmarks')]), $landmarksHidden(false),
+        ['label' => 'Done'], ...FilterReturn(),
+    ]);
+
     // SSOverlayHidePins: hide every used emitter and free them all.
     $fn = count($asset->Exports) + 1;
     $l = static fn(string $n): object => FilterVariable($fn, $n);
@@ -224,6 +269,7 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         $call('Array_Set', [$s('SSOverlayPinSlot'), $l('Pin'), $l('Zero'), FilterExpr('False')]),
         $let('Index', $call('Add_IntInt', [$l('Index'), $int(1)])), $jump('Loop'),
         ['label' => 'Done'], $call('Array_Clear', [$s('SSOverlayPinOwners')]), $setState('SSOverlayPinUsed', $int(0)),
+        FilterCall($landmarks, [FilterVariable($owner, 'SSOverlayView_hideLandmarks', true)], 'LocalFinalFunction'),
         // A host that has gone (another level) is looked for again.
         $unless($call('Not_PreBool', [$call('IsValid', [$s('SSOverlayPinHost')])]), 'Hosted'),
         FilterExpr('LetBool', ['VariableExpression' => $s('SSOverlayPinsReady'), 'AssignmentExpression' => FilterExpr('False')]),
@@ -231,7 +277,7 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
     ]);
 
     // SSOverlayDropPins: the map has closed. Hide every pin and destroy the emitters; the next
-    // refresh creates the ones it needs. A component is destroyed through its owner, the host.
+    // refresh creates the ones it needs. Hidden landmarks are shown again. A component is destroyed through its owner, the host.
     $fn = count($asset->Exports) + 1;
     $l = static fn(string $n): object => FilterVariable($fn, $n);
     $let = static fn(string $n, object $v): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $l($n), 'Expression' => $v]);
@@ -249,7 +295,7 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         FilterContext($l('Emitter'), FilterCall($native['K2_DestroyComponent'], [$s('SSOverlayPinHost')], 'FinalFunction'), FilterVoidPointer()),
         ['label' => 'DestroyNext'], $let('Index', $call('Add_IntInt', [$l('Index'), $int(1)])), $jump('Destroy'),
         ['label' => 'Cleared'], $call('Array_Clear', [$s('SSOverlayPinSlots')]),
-        ['label' => 'Destroyed'], ...FilterReturn(),
+        ['label' => 'Destroyed'], FilterCall($landmarks, [FilterExpr('False')], 'LocalFinalFunction'), ...FilterReturn(),
     ]);
 
     // SSOverlayPinVisible: whether a pin shows, by its kind, progress, Pentad focus and availability.

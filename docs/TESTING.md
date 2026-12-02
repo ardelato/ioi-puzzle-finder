@@ -28,7 +28,11 @@ ordinary save backup before testing; no debug save or console command is needed.
   Pick a key another compass action uses: the two should swap and the note
   should say so. Esc while picking keeps the old key; **Reset** restores
   F8 / F3 / F4 / F10.
-- Tick two types, change range, size and Hide completed, then quit and restart
+- Tick a type with a pin under an Enclave or Trial icon and switch on
+  **Hide landmarks**: the game's icons should go and the pin show. Switch it
+  off: every icon, Great Pearls included, should be back, and fast travel
+  from a Pearl should work.
+- Tick two types, change range, size, Hide completed and Hide landmarks, then quit and restart
   the game. Everything, including rebound keys, should come back.
 - Place two custom map markers, one near and one far. The near one should show
   its icon at its position; the far one a rim arrow pointing at it with its

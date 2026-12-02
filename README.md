@@ -174,6 +174,10 @@ The map legend in the lower right has three tabs: **Legend** (the game's own),
 - **Hide completed** removes finished types from the list. Ticked types stay so
   you can untick them. A type with nothing left right now counts as completed;
   it comes back by itself when a daily rotation brings more.
+- **Hide landmarks** takes the game's own icons off the map (Enclaves, Trials,
+  Pillars of Insight, Monoliths, Clusters, Great Pearls and the rest), so a pin
+  sitting under one shows. The game always draws its icons over pins. Great
+  Pearls go too, so switch it off again to fast travel.
 - **Show daily puzzles** (on to start with) pins the puzzles the game rotates on
   a daily timer, and counts them. They show in teal, with their type's icon,
   only while the game has them out and you haven't solved them. Some sit at a
@@ -218,7 +222,7 @@ doesn't check the game's own bindings, so avoid keys you use to play.
 
 ### Saved settings
 
-Your ticked types, **Hide completed**, **Show daily puzzles**, the compass
+Your ticked types, **Hide completed**, **Hide landmarks**, **Show daily puzzles**, the compass
 switch, range, size and keys
 are saved as you change them and restored the next time you play. They live in
 `IOIPuzzleFinder.sav` in the game's `Saved\SaveGames` folder, apart from your

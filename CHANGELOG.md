@@ -10,6 +10,19 @@
   half-filled tick. Types in no category are under Other. The search box
   matches category names too. A new **All** button beside **Clear** ticks
   every type; with a search typed, both act only on the types it matches.
+- New **Hide landmarks** switch on the Puzzles tab. The game draws its own
+  map icons (Enclaves, Trials, Pillars of Insight, Monoliths, Great Pearls)
+  over puzzle pins, so a pin under one couldn't be seen: a type could read
+  "4 left" with no pin in sight. Switched on, those icons leave the map and
+  every pin shows; switched off, they're back. Great Pearls go too, so
+  switch it off to fast travel. It's saved like the other switches.
+- The "Saved. Restored next time you play." line is gone from the Puzzles
+  and Compass tabs. Settings are still saved.
+- The Puzzles tab no longer jumps when you click a zone on the map. The
+  "Counting puzzles..." line that pushed the list down and back up is gone:
+  while a zone counts, dots show where its *N left* lands. With **Hide
+  completed** on, the list waits for the count instead of showing types
+  that then drop out.
 - With the compass switched off, daily puzzles at random spots (Logic Grid,
   Match Three, Phasic Dial and the like) show on the map and count in the
   Puzzles tab again. They only appeared while the compass was on; with it
