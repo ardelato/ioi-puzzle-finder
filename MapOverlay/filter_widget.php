@@ -595,6 +595,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $native['PinVisible'] = $pool['PinVisible'];
     $native['Beacon'] = $pool['Beacon'];
     $native['SyncRoam'] = $pool['SyncRoam'];
+    $native['RepaintLandmarks'] = $pool['RepaintLandmarks'];
     $liveFunctions = AddOverlayLiveProgress($asset, $class, $default, $classIndex, $functionTemplate, $intTemplate, $native);
     $refreshIndex = count($asset->Exports) + 1;
     $refreshName = 'SSOverlayRefresh';
@@ -1719,6 +1720,8 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $tick = FilterFunction($functionTemplate, $tickIndex, $classIndex, 'Tick', [$geometry, FilterField($floatTemplate, 'InDeltaTime', 'CPF_BlueprintVisible, CPF_BlueprintReadOnly, CPF_Parm'),
         FilterField($boolTemplate, 'Hovered'), FilterField($boolTemplate, 'ExpandedVisible')], FilterCompileCode([
         ...$hoverGuard,
+        // Every frame: the game's map can rebuild its marker list at any time (pin_pool.php).
+        FilterCall($native['RepaintLandmarks'], [], 'LocalFinalFunction'),
         FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'CountsStepped', 'BooleanExpression' => FilterCall($native['IsValid'], [FilterVariable($classIndex, 'SSOverlayRadarState', true)])]),
         FilterRadarMethod($classIndex, 'SSRadarCountStep'),
         // The compass sees the map close and tells this widget to destroy its pin emitters.

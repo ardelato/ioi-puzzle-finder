@@ -257,6 +257,39 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         ['label' => 'Done'], ...FilterReturn(),
     ]);
 
+    // SSOverlayRepaintLandmarks: the game's map draws from its own list of marker copies
+    // (MapWidget.CurrentMarkers), rebuilt whenever a marker shows or hides, and while building
+    // it folds markers that stand close together into one entry that can carry one marker's
+    // name and another's icon. With pins on the map that gave landmarks a pin's icon at their
+    // own size (an enclave drawn as a big Hidden Archway pin), or a pin's name. An entry made
+    // from a landmark still names the landmark's actor, so every frame each such entry gets
+    // its icon and name back from that actor's own marker. Pins name no actor and are left
+    // alone, as are Great Pearls, whose entries name none either.
+    $mapClass = OverlayImport($asset, 'LargeMapViewWidget', $game, '/Script/CoreUObject', 'Class');
+    $fn = count($asset->Exports) + 1;
+    $l = static fn(string $n): object => FilterVariable($fn, $n);
+    $let = static fn(string $n, object $v): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $l($n), 'Expression' => $v]);
+    $map = static fn(): object => FilterVariable($mapClass, 'Map', true);
+    $markers = static fn(): object => FilterContext($map(), FilterVariable($native['MapWidget'], 'CurrentMarkers', true), FilterPointer($native['MapWidget'], 'CurrentMarkers'));
+    // The entry itself, not a copy of it: its fields are read and written in place.
+    $entry = static fn(string $name): object => FilterExpr('StructMemberContext', ['StructMemberExpression' => FilterPointer($native['LocationMarkerData'], $name),
+        'StructExpression' => FilterExpr('ArrayGetByRef', ['ArrayVariable' => $markers(), 'ArrayIndex' => $l('Index')])]);
+    $restore = static fn(string $name): object => FilterExpr('Let', ['Value' => FilterPointer($native['LocationMarkerData'], $name), 'Variable' => $entry($name), 'Expression' => $member($l('Emitter'), $name)]);
+    $repaint = $append('SSOverlayRepaintLandmarks', [$field('Int', 'Index'), $field('Object', 'Owner', 'CPF_None', $native['Actor']), $field('Object', 'Emitter', 'CPF_None', $native['MarkerEmitter'])], [
+        $unless($call('IsValid', [$map()]), 'Done'),
+        $let('Index', $int(0)),
+        ['label' => 'Loop'],
+        $unless($call('Less_IntInt', [$l('Index'), $call('Array_Length', [$markers()])]), 'Done'),
+        $let('Owner', $entry('AssociatedActor')),
+        $unless($call('IsValid', [$l('Owner')]), 'Next'),
+        $let('Emitter', FilterContext($l('Owner'), FilterCall($native['GetComponentByClass'], [FilterExpr('ObjectConst', ['Value' => $native['MarkerEmitter']])], 'FinalFunction'), FilterPointer($fn, 'Emitter'))),
+        $unless($call('IsValid', [$l('Emitter')]), 'Next'),
+        $restore('mapTex'), $restore('MarkerName'),
+        ['label' => 'Next'], $let('Index', $call('Add_IntInt', [$l('Index'), $int(1)])), $jump('Loop'),
+        ['label' => 'Done'], ...FilterReturn(),
+    ]);
+    array_push($asset->NameMap, 'CurrentMarkers', 'AssociatedActor');
+
     // Roaming puzzles (radar_roaming.php) have no baked pin: the compass lists them, and each
     // full refresh copies its list and puts one pin per entry behind the baked ones. A pin at
     // or past $roamFirst is a roaming one: daily, with its type's name for a label.
@@ -553,5 +586,5 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
     $asset->NameMap = array_merge($asset->NameMap, [OVERLAY_PIN_HOST, 'MapWorldPositionOffset', 'Marker', 'VisibleOnMap', 'mapTex', 'MarkerName',
         'Array_Add', 'Array_Set', 'MakeVector', 'SSRadarIsSiteLive', 'SSRadarSiteIcon', 'SSRadarIsSolved', 'SSRadarIsPentadRelicVisible', 'SSRadarIsPuzzleAvailable', 'SSRadarFocusPuzzleId', 'SSRadarSightState', 'SSRadarSightCoord',
         'Array_Resize', 'Array_Append', ...array_map(static fn(string $name): string => 'SSRadarRoam' . $name, $roamFields)]);
-    return ['SetPin' => $set, 'HidePins' => $hide, 'PinVisible' => $visible, 'Beacon' => $beacon, 'SyncRoam' => $syncRoam, 'RoamFirst' => $roamFirst];
+    return ['SetPin' => $set, 'HidePins' => $hide, 'PinVisible' => $visible, 'Beacon' => $beacon, 'SyncRoam' => $syncRoam, 'RoamFirst' => $roamFirst, 'RepaintLandmarks' => $repaint];
 }
