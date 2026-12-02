@@ -1190,7 +1190,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $tickAllIndex = $addFunction('SSOverlayTickTypes', [], $setEveryType(true));
     $changedGuard = static fn(): array => [FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Change', 'BooleanExpression' => FilterVariable($classIndex, 'SSOverlayBatch', true)]),
         FilterExpr('Return', ['ReturnExpression' => FilterExpr('Nothing')]), ['label' => 'Change'], FilterCall($syncRadarIndex, [], 'LocalFinalFunction')];
-    $addCategoryRow = static function (string $key) use ($asset, $class, $default, $classIndex, $treeIndex, $categories, $appendWidget, $variable, $text, $gold, $color, $margin, $lineBox, $addRow, $arrowBrush, $categoryStyle,
+    $addCategoryRow = static function (string $key) use ($asset, $class, $default, $classIndex, $treeIndex, $categories, $appendWidget, $variable, $text, $color, $margin, $lineBox, $addRow, $arrowBrush, $categoryStyle,
         $boolTemplate, $addFunction, $changedGuard, $typeState, $syncChecksIndex, $refreshIndex, $delegateBindings, &$checkboxes): void {
         $name = 'SSOverlayCat_' . $key;
         $arrow = $appendWidget('Button', $name . '_Arrow', $treeIndex, [OverlayProperty('Bool', 'bIsVariable', 1), $color('BackgroundColor', 0, 0, 0, 0)]);
@@ -1202,7 +1202,8 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $asset->Exports[$arrowBox - 1]->Data[] = OverlayProperty('Object', 'Slot', $arrowSlot);
         $checkbox = $appendWidget('CheckBox', $name, $treeIndex, [FilterEnum('CheckedState', 'ECheckBoxState', 'Unchecked'), OverlayProperty('Bool', 'bIsVariable', 1), $categoryStyle(),
             FilterEnum('HorizontalAlignment', 'EHorizontalAlignment', 'HAlign_Fill')]);
-        $label = $text($name . '_Text', $categories[$key]['name'], 14, [], false, $gold());
+        // Names read like type names; gold is kept for the All and Clear actions.
+        $label = $text($name . '_Text', $categories[$key]['name'], 14, [], false);
         $contentSlot = $appendWidget('PanelSlot', $name . '_Content', $checkbox, [OverlayProperty('Object', 'Parent', $checkbox), OverlayProperty('Object', 'Content', $label)]);
         $asset->Exports[$checkbox - 1]->Data[] = FilterArray('Slots', [$contentSlot]);
         $asset->Exports[$label - 1]->Data[] = OverlayProperty('Object', 'Slot', $contentSlot);
