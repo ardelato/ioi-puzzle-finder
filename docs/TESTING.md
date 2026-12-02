@@ -13,6 +13,9 @@ ordinary save backup before testing; no debug save or console command is needed.
   icon and **Clear** removes the addon pins. Change zone on the map and check
   the list, the *N left* counts and the pins follow it. Try the search box
   (a type name and a category name) and **Hide completed**.
+- Open two categories, then click the arrow beside **CATEGORIES**: both
+  should close and no tick or pin should change. Click it again: every
+  category should open. The arrow points down while any category is open.
 - Tick a category: every type in it should be ticked and pinned, and other
   categories sharing those types should show a half-filled tick. Untick one
   of its types under another category and check the tick changes in both
