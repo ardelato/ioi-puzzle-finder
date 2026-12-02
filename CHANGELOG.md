@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The Puzzles tab no longer jumps when you click a zone on the map. The
+  "Counting puzzles..." line that pushed the list down and back up is gone:
+  while a zone counts, dots show where its *N left* lands. With **Hide
+  completed** on, the list waits for the count instead of showing types
+  that then drop out.
 - With the compass switched off, daily puzzles at random spots (Logic Grid,
   Match Three, Phasic Dial and the like) show on the map and count in the
   Puzzles tab again. They only appeared while the compass was on; with it
