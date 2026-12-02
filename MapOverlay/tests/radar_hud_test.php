@@ -372,9 +372,34 @@ CheckRadarHud($calls('SSRadarRender', 'SSRadarIsPointShown') && $calls('SSRadarP
     && $calls('SSRadarIsPointShown', 'SSRadarIsSolved') && $calls('SSRadarIsPointShown', 'SSRadarIsPuzzleAvailable') && $calls('SSRadarIsPointShown', 'SSRadarMatchesPentadFocus'),
     'Render and the update prune must share SSRadarIsPointShown, which checks sites, availability, Pentad focus and completion.');
 CheckRadarHud(($liveManifest['liveSites']['sites'] ?? 0) === 2 && $liveManifest['liveSites']['randomSpotHubIds'] === 2 && $liveManifest['liveSites']['actorsPerRefresh'] === 128 && $liveManifest['liveSites']['matchRadiusCm'] === 400, 'Radar manifest must describe the live-site contract.');
+// Roaming puzzles: the spawn volumes' Skydrops and the uncatalogued Armillary Rings have no
+// indexed point, so a pass over their actors publishes them behind the indexed ones.
+CheckRadarHud(isset($liveFunctions['SSRadarRefreshRoam']) && $liveManifest['roaming']['kinds'] === [] && $liveFunctions['SSRadarRefreshRoam']->ScriptBytecodeSize < 16,
+    'A radar that indexes no roaming type must define an empty roaming refresh.');
+$roamIndex = BuildRadarIndex([$radarPoint('R', 'rosary', 1000, 0), $radarPoint('G', 'gyroRing', 2000, 0), $radarPoint('C', 'hiddenCube', 3000, 0)],
+    array_intersect_key(GetOverlayTypes(), array_flip(['gyroRing', 'hiddenCube', 'rosary'])));
+[$roamRadar, $roamManifest] = BuildRadarWidget($radarBase, $roamIndex);
+$roamFunctions = $roamIndices = [];
+foreach ($roamRadar->Exports as $n => $export) { if (str_contains($export->{'$type'} ?? '', 'FunctionExport')) { $roamFunctions[$export->ObjectName] = $export; $roamIndices[$export->ObjectName] = $n + 1; } }
+$roamCode = static fn(string $fn): string => json_encode($roamFunctions[$fn]->ScriptBytecode, JSON_THROW_ON_ERROR);
+$roamCalls = static fn(string $caller, string $callee): bool => str_contains($roamCode($caller), '"StackNode":' . $roamIndices[$callee] . ',');
+$roamImports = array_column($roamRadar->Imports, 'ObjectName');
+CheckRadarHud(array_column($roamManifest['roaming']['kinds'], 'type') === ['rosary', 'gyroRing'] && $roamManifest['roaming']['firstPoint'] === 3
+    && in_array('Rosary', $roamImports, true) && in_array('GyroPuzzle', $roamImports, true) && in_array('GetAllActorsOfClass', $roamImports, true),
+    'The roaming refresh must walk the Rosary and GyroPuzzle actors.');
+$refreshRoam = $roamCode('SSRadarRefreshRoam');
+foreach (['automaticallySpawned', 'PuzzleLocalId', 'KrakenId', 'SSRadarRoamKnownGyroPuzzle', 'SSRadarRoamCellZone', 'SSRadarIncludeSites'] as $name) {
+    CheckRadarHud(str_contains($refreshRoam, '"' . $name . '"'), 'The roaming refresh must read ' . $name . '.');
+}
+CheckRadarHud($roamCalls('SSRadarRefreshRoam', 'SSRadarIsSolved') && in_array('GetPuzzleSolveStatus', $roamImports, true), 'Roaming puzzles are listed unsolved only: rings by ID, Skydrops by their save key.');
+CheckRadarHud($roamCalls('SSRadarUpdate', 'SSRadarRefreshRoam') && $roamCalls('SSRadarMapRefresh', 'SSRadarRefreshRoam'), 'The compass and the open map must both drive the roaming refresh.');
+// Published points extend every per-point array the scan, the shown-pin check and render read.
+foreach ([...array_keys(RadarRoamingPointArrays()), 'SSRadarSpawn', 'SSRadarRanks'] as $name) {
+    CheckRadarHud(str_contains($refreshRoam, '"' . $name . '"'), 'Roaming points must extend ' . $name . '.');
+}
 // Every local a radar function's bytecode names must be one of that function's properties;
 // the game only warns about a missing one, then runs the code against nothing.
-foreach ([$radar, $liveRadar] as $checkedRadar) {
+foreach ([$radar, $liveRadar, $roamRadar] as $checkedRadar) {
     foreach ($checkedRadar->Exports as $n => $export) {
         if (!str_contains($export->{'$type'} ?? '', 'FunctionExport')) { continue; }
         $own = array_flip(array_column($export->LoadedProperties ?? [], 'Name'));
