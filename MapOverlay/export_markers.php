@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/markers.php';
 require_once __DIR__ . '/pentad_metadata.php';
 require_once __DIR__ . '/hub_availability_data.php';
+require_once __DIR__ . '/sightseer_metadata.php';
 require_once __DIR__ . '/completion_metadata.php';
 
 function MarkerAbsolutePath(string $path, string $base): string
@@ -237,6 +238,7 @@ function ExportMarkersMain(array $argv): int
         $overlay = EnrichOverlayCompletionMetadata($overlay, $puzzleMap);
         $overlay = EnrichOverlayPentadMetadata($overlay, $nativeDatabase);
         $overlay = EnrichOverlayHubAvailability($overlay, $nativeDatabase);
+        $overlay = EnrichOverlaySightseerMetadata($overlay, $nativeDatabase);
         $document = [
             'schemaVersion' => 2,
             'source' => $sourceMetadata,
