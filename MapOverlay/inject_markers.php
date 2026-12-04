@@ -103,12 +103,18 @@ function ExpandOverlayMarkers(object $document, ?int $limit = null): array
                         throw new RuntimeException('Possible-spawn site has an unrecognized allowed puzzle type.');
                     }
                 }
+                // A cluster's spot takes its cluster's puzzles and no others.
+                $cluster = $record->cluster ?? null;
+                if ($cluster !== null && (!is_string($cluster) || !($types[$cluster]['cluster'] ?? false) || $record->allowedTypes !== [$cluster])) {
+                    throw new RuntimeException('A cluster spot must allow exactly its own cluster.');
+                }
                 $prefix = 'SaveStatsSite_' . substr($record->siteId, 5);
             } else {
                 if (!is_int($record->pid ?? null) || $record->pid <= 0 || $record->pid > 2147483647 || (string)$record->pid !== (string)$key || !in_array($record->group ?? null, ['static', 'hub'], true)) {
                     throw new RuntimeException('Puzzle markers require a matching positive int32 pid and static/hub group.');
                 }
                 $prefix = 'SaveStatsMarker_' . $record->pid;
+                $cluster = null;
             }
             if (!is_string($record->ptype ?? null) || !isset($types[$record->ptype]) || ($record->iconKey ?? null) !== $record->ptype || !is_string($record->label ?? null) || trim($record->label) === '') {
                 throw new RuntimeException("Marker {$key} has no recognized type, icon, or label.");
@@ -155,7 +161,7 @@ function ExpandOverlayMarkers(object $document, ?int $limit = null): array
                 $pointLabel = $point->label !== '' ? $point->label : ($site ? 'Container' : 'Location');
                 // Plain ASCII hyphens: the asset serializer rewrites '|' and mangles non-ASCII text.
                 // A site's label becomes its puzzle's type once the compass finds one there.
-                $label = $site ? 'Daily puzzle' : $record->label . ' - ' . ($record->group === 'hub' ? 'Daily' : ucfirst($record->group)) . ' - ' . $pointLabel;
+                $label = $site ? ($cluster === null ? 'Daily puzzle' : $types[$cluster]['name'] . ' Cluster') : $record->label . ' - ' . ($record->group === 'hub' ? 'Daily' : ucfirst($record->group)) . ' - ' . $pointLabel;
                 $renderPoint = (object)[
                     'actorName' => $prefix . '_' . $point->index,
                     'ptype' => $record->ptype, 'group' => $record->group, 'iconKey' => $record->iconKey,
@@ -166,7 +172,7 @@ function ExpandOverlayMarkers(object $document, ?int $limit = null): array
                     // Selection is explicit: loading the map must never render every puzzle.
                     'visibleByDefault' => false,
                     'tags' => array_merge(
-                        ['SaveStatsOverlay', 'SaveStats.Source.' . $record->group],
+                        ['SaveStatsOverlay', 'SaveStats.Source.' . ($cluster === null ? $record->group : 'cluster')],
                         $site ? ['SaveStats.Site.' . $siteNumber] : ['SaveStats.Puzzle.' . $record->pid],
                         $hubAvailabilityZone > 0 ? ['SaveStats.HubZone.' . $hubAvailabilityZone] : [],
                         !$site && $record->ptype === 'seek5' && $point->role === 'object' && $point->index >= 1 && $point->index <= 5 ? ['SaveStats.PentadRelic', 'SaveStats.PentadRelic.' . $point->index] : [],
@@ -179,6 +185,7 @@ function ExpandOverlayMarkers(object $document, ?int $limit = null): array
                 if ($site) {
                     $renderPoint->siteId = $record->siteId;
                     $renderPoint->siteNumber = $siteNumber;
+                    if ($cluster !== null) { $renderPoint->cluster = $cluster; }
                 } else {
                     $renderPoint->pid = $record->pid;
                     if ($completion !== null) { $renderPoint->completion = (object)$completion; }
@@ -211,6 +218,15 @@ function OverlayRandomSpotHubTable(object $document): array
         }
         if (!isset($types[$record->ptype]) || $record->ptype === 'spawnSite') { continue; }
         $rows[$pid] = ['pid' => $pid, 'ptype' => $record->ptype, 'zone' => is_int($record->zoneIndex ?? null) ? $record->zoneIndex : 0];
+    }
+    // Cluster puzzles are found the same way, on their cluster's own spots.
+    foreach ((array)($document->clusterPuzzles ?? []) as $key => $record) {
+        $pid = is_object($record) ? ($record->pid ?? null) : null;
+        if (!is_int($pid) || $pid <= 0 || $pid > 2147483647 || (string)$pid !== (string)$key || isset($rows[$pid])
+            || !is_string($record->ptype ?? null) || !($types[$record->ptype]['cluster'] ?? false)) {
+            throw new RuntimeException('Cluster puzzles require a matching positive int32 pid of their own and a cluster type.');
+        }
+        $rows[$pid] = ['pid' => $pid, 'ptype' => $record->ptype, 'zone' => is_int($record->zoneIndex ?? null) ? $record->zoneIndex : 0, 'cluster' => true];
     }
     ksort($rows, SORT_NUMERIC);
     return array_values($rows);

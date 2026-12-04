@@ -21,7 +21,7 @@ try {
     [IO.File]::WriteAllText($pak, 'Synthetic packaging fixture. This is not a game package.')
     $inputHash = (Get-FileHash -LiteralPath $pak -Algorithm SHA256).Hash
     $manifest = [ordered]@{
-        version=$version;pak=$pak;pakSha256=$inputHash;catalogMode='universal';markerLimit=0;packagedAssetCount=206
+        version=$version;pak=$pak;pakSha256=$inputHash;catalogMode='universal';markerLimit=0;packagedAssetCount=236
         installedBasePakSha256=$compatibility.offlineRestoredPakSha256;renderPointCount=18999
         specialCompletionCoverage=@{lorePuzzles=98;monolithFragments=59;total=157}
     }

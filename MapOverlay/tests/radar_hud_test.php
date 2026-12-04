@@ -109,7 +109,7 @@ CheckRadarHud($radarManifest['hubAvailability']['eligibleTypeMask'] === (Overlay
 $values = static fn(string $name): array => array_map(static fn(object $v): int => $v->Value, $radarDefaults[$name]->Value);
 CheckRadarHud($values('SSRadarCountIds') === [101, 9001, 102, 9002] && $values('SSRadarCountSlots') === [OverlayCatalogSlot('hiddenCube'), OverlayCatalogSlot('hiddenCube'), OverlayCatalogSlot('matchbox'), OverlayCatalogSlot('matchbox')]
     && $values('SSRadarCountHub') === [0, 1, 0, 1], 'Zone counts must list each puzzle once (pairs share an ID), by zone and type, flagging Hub puzzles.');
-CheckRadarHud($values('SSRadarCountZoneStart') === [0, 0, 0, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4] && count($values('SSRadarCountLeft')) === 31, 'Count rows need per-zone ranges and catalog-indexed results.');
+CheckRadarHud($values('SSRadarCountZoneStart') === [0, 0, 0, 3, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4] && count($values('SSRadarCountLeft')) === OVERLAY_TYPE_SLOTS, 'Count rows need per-zone ranges and catalog-indexed results.');
 $radarExports = array_column($radar->Exports, null, 'ObjectName');
 AssertNoContextCallArguments($radar, 'Radar widget');
 $countStep = array_search($radarExports['SSRadarCountStep'], $radar->Exports, true) + 1;
@@ -309,7 +309,7 @@ $walkCalls = static function (mixed $value) use (&$walkCalls, &$liveCalled, $liv
 };
 $walkCalls($liveFunctions['SSRadarRefreshSites']->ScriptBytecode);
 CheckRadarHud(isset($liveCalled['Array_Get'], $liveCalled['K2_GetActorLocation']) && !isset($liveCalled['Array_Find']), 'Live-site refresh must look up directly, never search arrays linearly.');
-foreach (['"sandboxZones"', '"spawnedPuzzles"', '"KrakenId"', '"SSRadarLiveTypeById"', '"SSRadarSiteCellStart"', '"SSRadarSiteLookupKeys"', '"SSRadarIncludeSites"', '"SSRadarSiteWork"', '"SSRadarSiteRest"'] as $needle) {
+foreach (['"sandboxZones"', '"spawnedPuzzles"', '"KrakenId"', '"SSRadarLiveTypeById"', '"SSRadarSiteCellStart"', '"SSRadarSiteLookupKeys"', '"SSRadarSiteWork"', '"SSRadarSiteRest"'] as $needle) {
     CheckRadarHud(str_contains($refreshCode, $needle), 'Live-site refresh must read ' . $needle . '.');
 }
 $importNames = array_map(static fn(object $import): string => $import->ObjectName, $liveRadar->Imports);
@@ -372,6 +372,25 @@ CheckRadarHud($calls('SSRadarRender', 'SSRadarIsPointShown') && $calls('SSRadarP
     && $calls('SSRadarIsPointShown', 'SSRadarIsSolved') && $calls('SSRadarIsPointShown', 'SSRadarIsPuzzleAvailable') && $calls('SSRadarIsPointShown', 'SSRadarMatchesPentadFocus'),
     'Render and the update prune must share SSRadarIsPointShown, which checks sites, availability, Pentad focus and completion.');
 CheckRadarHud(($liveManifest['liveSites']['sites'] ?? 0) === 2 && $liveManifest['liveSites']['randomSpotHubIds'] === 2 && $liveManifest['liveSites']['actorsPerRefresh'] === 128 && $liveManifest['liveSites']['matchRadiusCm'] === 400, 'Radar manifest must describe the live-site contract.');
+// Cluster spots: sites with a switch of their own, counted while their cluster's puzzles stand on them.
+$clusterIndex = BuildRadarIndex([$radarPoint('A', 'hiddenCube', 1000, 0), $liveSite('S1', 1, -1000, 0, ['hiddenCube']), $liveSite('C1', 2, 4000, 4000, ['clusterUnderclued']) + ['cluster' => 'clusterUnderclued', 'zoneIndex' => 3]],
+    array_intersect_key(GetOverlayTypes(), array_flip(['hiddenCube', 'clusterUnderclued'])), 20000,
+    [['pid' => 30, 'ptype' => 'hiddenCube', 'zone' => 3], ['pid' => 4469, 'ptype' => 'clusterUnderclued', 'zone' => 3, 'cluster' => true]]);
+[$clusterRadar, $clusterManifest] = BuildRadarWidget($radarBase, $clusterIndex);
+$clusterDefaults = array_column($clusterRadar->Exports[1]->Data, null, 'Name');
+$clusterFunctions = [];
+foreach ($clusterRadar->Exports as $export) { if (str_contains($export->{'$type'} ?? '', 'FunctionExport')) { $clusterFunctions[$export->ObjectName] = $export; } }
+$clusterCode = static fn(string $fn): string => json_encode($clusterFunctions[$fn]->ScriptBytecode, JSON_THROW_ON_ERROR);
+$clusterValues = static fn(string $name): array => array_column($clusterDefaults[$name]->Value, 'Value');
+CheckRadarHud(!isset($clusterDefaults['SSRadarIncludeClusters'], $clusterFunctions['SSRadarSetIncludeClusters']) && !in_array('ShowClusters', $clusterManifest['settings']['fields'], true),
+    'Cluster puzzles must have no switch or saved setting: ticking a cluster is the control.');
+CheckRadarHud(!str_contains($clusterCode('SSRadarRefreshSites'), '"Path":["SSRadarIncludeSites"]'), 'The live pass must run with daily puzzles off, for the cluster spots.');
+CheckRadarHud(array_count_values($clusterValues('SSRadarSpawn')) == [0 => 1, RADAR_SPAWN_DAILY => 1, RADAR_SPAWN_CLUSTER => 1], 'Each point must carry its kind: fixed, daily site or cluster spot.');
+CheckRadarHud($clusterValues('SSRadarCountIds') === [30, 4469] && $clusterValues('SSRadarCountHub') === [2, 3]
+    && $clusterValues('SSRadarCountSlots') === [OverlayCatalogSlot('hiddenCube'), OverlayCatalogSlot('clusterUnderclued')] && OverlayCatalogSlot('clusterUnderclued') === 31,
+    'A cluster puzzle must have a count row of its own kind, in its cluster slot.');
+CheckRadarHud(in_array(OverlayTypeBit('clusterUnderclued'), $clusterValues('SSRadarTypeBits'), true) && in_array(-2147483648, $clusterValues('SSRadarSiteTypeBits'), true),
+    'The last cluster takes the selection number\'s sign bit, for its type and its spots alike.');
 // Roaming puzzles: the spawn volumes' Skydrops and the uncatalogued Armillary Rings have no
 // indexed point, so a pass over their actors publishes them behind the indexed ones.
 CheckRadarHud(isset($liveFunctions['SSRadarRefreshRoam']) && $liveManifest['roaming']['kinds'] === [] && $liveFunctions['SSRadarRefreshRoam']->ScriptBytecodeSize < 16,

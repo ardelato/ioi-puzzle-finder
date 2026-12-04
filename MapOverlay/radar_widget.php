@@ -547,6 +547,9 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $clear = [$array('Array_Clear', $state('SSRadarBestIndices')), $array('Array_Clear', $state('SSRadarBestDistances')),
         $setBool('SSRadarScanActive', $bool(false)), $setBool('SSRadarDirty', $bool(true))];
     $revise = static fn(): object => $set('SSRadarRevision', $math('Add_IntInt', $state('SSRadarRevision'), $i(1)));
+    // Whether a point's kind may show (SSRadarSpawn: 0 a fixed place, 1 a daily site, 2 a cluster
+    // spot): only a daily site answers to a switch, the daily one.
+    $siteSwitchOn = static fn(object $spawn): object => $math('BooleanOR', $math('NotEqual_IntInt', $spawn, $i(RADAR_SPAWN_DAILY)), $state('SSRadarIncludeSites'));
     $b->define('SSRadarAcknowledgeMapProgress', [], [], [$setBool('SSRadarMapProgressDirty', $bool(false))]);
     $b->define('SSRadarSetMapWidget', ['Widget' => 'Object'], [], [$set('SSRadarMapWidget', FilterVariable($b->functions['SSRadarSetMapWidget'], 'Widget'))]);
     $fn = $b->functions['SSRadarIsPentadRelicVisible'];
@@ -999,7 +1002,8 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $unless($math('NotEqual_IntInt', $math('And_IntInt', $state('SSRadarSelectedMask'), $l('Bit')), $i(0)), 'Loop'),
         ['label' => 'Typed'],
         $array('Array_Get', $state('SSRadarSpawn'), $l('Point'), $l('Spawn')),
-        $unless($math('BooleanOR', $state('SSRadarIncludeSites'), $math('EqualEqual_IntInt', $l('Spawn'), $i(0))), 'Loop'),
+        // A daily site needs daily puzzles on; a cluster's spot shows whenever its cluster is ticked.
+        $unless($siteSwitchOn($l('Spawn')), 'Loop'),
         $array('Array_Get', $state('SSRadarPuzzleIds'), $l('Point'), $l('PuzzleId')),
         // A random-spot site counts only while a live puzzle of this point's type stands on it.
         $unless($math('NotEqual_IntInt', $l('Spawn'), $i(0)), 'Fixed'),
@@ -1061,7 +1065,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $array('Array_Get', $state('SSRadarPuzzleIds'), $l('Point'), $l('PuzzleId')),
         $array('Array_Get', $state('SSRadarSpawn'), $l('Point'), $l('Spawn')),
         $unless($math('NotEqual_IntInt', $l('Spawn'), $i(0)), 'Fixed'),
-        $unless($state('SSRadarIncludeSites'), 'No'),
+        $unless($siteSwitchOn($l('Spawn')), 'No'),
         $let('PuzzleId', $localCall('SSRadarSitePuzzle', [$l('Point')])),
         $unless($math('Greater_IntInt', $l('PuzzleId'), $i(0)), 'No'),
         ['label' => 'Fixed'],
@@ -1268,14 +1272,16 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $countRows = [];
     foreach ($index['puzzleIds'] as $point => $pid) {
         $zone = $index['zones'][$point] ?? 0;
-        if ($pid <= 0 || $zone <= 0 || $index['isSpawn'][$point] === 1 || ($index['countable'][$point] ?? 1) === 0) { continue; }
+        if ($pid <= 0 || $zone <= 0 || $index['isSpawn'][$point] !== 0 || ($index['countable'][$point] ?? 1) === 0) { continue; }
         $key = $index['typeKeys'][$pointTypes[$point]];
         $countRows[$zone . ':' . $key . ':' . $pid] = [$zone, OverlayCatalogSlot($key), $pid, $index['hubAvailabilityZones'][$point] > 0 ? 1 : 0];
     }
     // Random-spot daily puzzles have no pin of their own; they count while the game has them out.
-    foreach ($index['randomSpotCount'] ?? [] as [$zone, $key, $pid]) {
+    // A cluster puzzle counts the same way, daily puzzles on or off.
+    foreach ($index['randomSpotCount'] ?? [] as $row) {
+        [$zone, $key, $pid] = $row;
         if ($zone <= 0 || $zone >= 16) { continue; }
-        $countRows[$zone . ':' . $key . ':' . $pid] = [$zone, OverlayCatalogSlot($key), $pid, 2];
+        $countRows[$zone . ':' . $key . ':' . $pid] = [$zone, OverlayCatalogSlot($key), $pid, ($row[3] ?? 0) === 1 ? 3 : 2];
     }
     usort($countRows, static fn(array $a, array $b): int => [$a[0], $a[1], $a[2]] <=> [$b[0], $b[1], $b[2]]);
     $zoneStart = array_fill(0, 17, 0);
@@ -1285,7 +1291,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $b->arrayField('Int', 'SSRadarCountSlots', array_column($countRows, 1));
     $b->arrayField('Int', 'SSRadarCountHub', array_column($countRows, 3));
     $b->arrayField('Int', 'SSRadarCountZoneStart', $zoneStart);
-    foreach (['SSRadarCountZeros', 'SSRadarCountLeft', 'SSRadarCountTotal', 'SSRadarCountWorkLeft', 'SSRadarCountWorkTotal'] as $n) { $b->arrayField('Int', $n, array_fill(0, 31, 0)); }
+    foreach (['SSRadarCountZeros', 'SSRadarCountLeft', 'SSRadarCountTotal', 'SSRadarCountWorkLeft', 'SSRadarCountWorkTotal'] as $n) { $b->arrayField('Int', $n, array_fill(0, OVERLAY_TYPE_SLOTS, 0)); }
     foreach (['SSRadarCountZone' => 0, 'SSRadarCountRevision' => 0, 'SSRadarCountRequestZone' => 0, 'SSRadarCountWanted' => 0, 'SSRadarCountPassZone' => 0, 'SSRadarCountCursor' => 0, 'SSRadarCountEnd' => 0] as $n => $v) { $b->scalar('Int', $n, $v); }
     $b->scalar('Bool', 'SSRadarCountHubReady', 0);
     // A finished pass waits before recounting the same zone (game seconds); a new zone counts at once.
@@ -1347,6 +1353,10 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $array('Array_Get', $state('SSRadarCountHub'), $state('SSRadarCountCursor'), $c('Hub')),
         $set('SSRadarCountCursor', $math('Add_IntInt', $state('SSRadarCountCursor'), $i(1))), $clet('Visited', $math('Add_IntInt', $c('Visited'), $i(1))),
         $unless($math('Greater_IntInt', $c('Hub'), $i(0)), 'Count'),
+        // A cluster puzzle counts while the compass has found it on a spot, whatever the daily switch says.
+        $unless($math('EqualEqual_IntInt', $c('Hub'), $i(3)), 'Daily'),
+        $unless($array('Array_Contains', $state('SSRadarSiteOccupant'), $c('Id')), 'Loop'), $jump('Count'),
+        ['label' => 'Daily'],
         // Daily (Hub) puzzles count only while daily puzzles are on and the game has them active.
         $unless($state('SSRadarIncludeSites'), 'Loop'),
         // A random-spot one counts once the compass has matched it to a spot, as its pin shows then:

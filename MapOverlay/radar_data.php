@@ -49,6 +49,8 @@ function BuildRadarIndex(array $renderPoints, ?array $catalog = null, float $cel
         }
         $seen[$id] = true;
         $isSpawn = ($point['group'] ?? '') === 'spawn';
+        // A cluster's spot is a site with a switch of its own.
+        $isCluster = $isSpawn && isset($point['cluster']);
         $hubAvailabilityZone = $isSpawn ? 0 : ($point['hubAvailabilityZone'] ?? 0);
         if (!is_int($hubAvailabilityZone) || !in_array($hubAvailabilityZone, [0, 2, 3, 4, 5, 6], true)
             || ($hubAvailabilityZone > 0 && ($point['group'] ?? '') !== 'hub')) {
@@ -135,7 +137,7 @@ function BuildRadarIndex(array $renderPoints, ?array $catalog = null, float $cel
         foreach (array_keys($types) as $type) {
             if (!isset($typeIndices[$type])) { throw new InvalidArgumentException('Unsupported radar type: ' . $type); }
             $points[] = ['type' => $typeIndices[$type], 'cellX' => $cellX, 'cellY' => $cellY,
-                'position' => $position, 'isSpawn' => $isSpawn, 'id' => $id, 'puzzleId' => $puzzleId,
+                'position' => $position, 'isSpawn' => $isSpawn, 'isCluster' => $isCluster, 'id' => $id, 'puzzleId' => $puzzleId,
                 'pentadRelicIndex' => $pentadRelicIndex, 'pentadLocalPosition' => $pentadLocalPosition,
                 'hubAvailabilityZone' => $hubAvailabilityZone, 'zone' => $zone, 'siteNumber' => $siteNumber,
                 'countable' => !$isSpawn && (($point['group'] ?? 'static') !== 'hub' || $hubAvailabilityZone > 0)];
@@ -162,7 +164,8 @@ function BuildRadarIndex(array $renderPoints, ?array $catalog = null, float $cel
     foreach ($points as $point) {
         $offsets[$point['cell'] + 1]++;
         $positions[] = $point['position'];
-        $isSpawn[] = $point['isSpawn'] ? 1 : 0;
+        // 0 a puzzle's own place, 1 a random-spot daily site, 2 a cluster's spot.
+        $isSpawn[] = $point['isCluster'] ? RADAR_SPAWN_CLUSTER : ($point['isSpawn'] ? RADAR_SPAWN_DAILY : 0);
         $pointIds[] = $point['id'];
         $pointRanks[] = $ranks[$point['id']];
         $puzzleIds[] = $point['puzzleId'];
@@ -188,6 +191,8 @@ function BuildRadarIndex(array $renderPoints, ?array $catalog = null, float $cel
         'siteNumbers' => $siteNumbers] + BuildRadarLiveSites($points, $typeKeys, $randomSpotHub);
 }
 
+const RADAR_SPAWN_DAILY = 1;
+const RADAR_SPAWN_CLUSTER = 2;
 const RADAR_SITE_CELL_CM = 1000;
 // Measured in game (2026-11-24): each of 486 spawned random-spot puzzles stood within
 // 3.7 m of its site, and every other site allowing its type was 4.7 m or more away.
@@ -242,8 +247,9 @@ function BuildRadarLiveSites(array $points, array $typeKeys, array $randomSpotHu
         'siteX' => $x, 'siteY' => $y, 'siteZ' => $z, 'siteTypeBits' => $bits,
         'siteLookupKeys' => array_column($lookup, 0), 'siteLookupNumbers' => array_column($lookup, 1),
         'liveIds' => array_keys($live), 'liveTypes' => array_values($live),
-        // Every random-spot daily puzzle by zone and type, for the map's counts.
-        'randomSpotCount' => array_values(array_filter(array_map(static fn(array $row): array => [(int)($row['zone'] ?? 0), (string)($row['ptype'] ?? ''), (int)$row['pid']], $randomSpotHub),
+        // Every random-spot daily puzzle and cluster puzzle by zone and type, for the map's counts;
+        // the last value tells a cluster puzzle (1) from a daily one (0).
+        'randomSpotCount' => array_values(array_filter(array_map(static fn(array $row): array => [(int)($row['zone'] ?? 0), (string)($row['ptype'] ?? ''), (int)$row['pid'], ($row['cluster'] ?? false) ? 1 : 0], $randomSpotHub),
             static fn(array $row): bool => $row[0] > 0 && in_array($row[1], $typeKeys, true)))];
 }
 
