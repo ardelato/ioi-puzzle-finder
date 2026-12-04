@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The compass fills in sooner with many types ticked. After **All**, or a
+  few big categories, it used to show nothing new until it had searched
+  every ticked type around you, which took from several seconds to over
+  fifteen and started again as you walked. It now searches outward from
+  where you stand and shows each pin as it finds it: the nearest are
+  usually there in under a second and the rest follow, also while walking.
+  It does no more work at a time than before.
 - The Puzzles tab's **CATEGORIES** line has an arrow of its own: click it to
   close every open category at once, or to open them all when none is open.
   Ticks don't change.

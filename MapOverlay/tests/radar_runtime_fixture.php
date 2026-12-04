@@ -11,7 +11,7 @@ require_once __DIR__ . '/filter_runtime_fixture.php';
 function BuildRadarRuntimeFixture(string $output, string $worldPath, bool $probeCreate = false, ?int $probeChecks = null): array
 {
     $base = json_decode(file_get_contents(OverlayTestDataPath('BaseJsons/WBP_LargeMap.json')), false, 512, JSON_THROW_ON_ERROR);
-    $catalog = array_intersect_key(GetOverlayTypes(), array_flip(['hiddenCube', 'hiddenRing', 'logicGrid']));
+    $catalog = array_intersect_key(GetOverlayTypes(), array_flip(['hiddenCube', 'hiddenRing', 'logicGrid', 'viewfinder']));
     $point = static fn(string $id, string $type, float $x, float $y, float $z = 0, bool $site = false): array => [
         'actorName' => $id, 'ptype' => $site ? 'spawnSite' : $type, 'group' => $site ? 'spawn' : 'static',
         'x' => $x, 'y' => $y, 'z' => $z, 'tags' => ['SaveStats.Type.' . $type],
@@ -20,7 +20,8 @@ function BuildRadarRuntimeFixture(string $output, string $worldPath, bool $probe
         $point('C', 'hiddenCube', 20000, 0, 1000), $point('D', 'hiddenCube', 20001, 0), $point('E', 'hiddenCube', -10000, 0, 0, true),
         $point('Control', 'logicGrid', 100, 0), $point('Range50', 'logicGrid', 5000, 0), $point('Range50Outside', 'logicGrid', 5000.5, 0),
         $point('Range400', 'logicGrid', 40000, 0), $point('Range400Outside', 'logicGrid', 40000.5, 0), $point('RangeWest', 'logicGrid', -40000, 0),
-        $point('RangeSouth', 'logicGrid', 0, -40000), $point('RangeNorth', 'logicGrid', 0, 40000)];
+        $point('RangeSouth', 'logicGrid', 0, -40000), $point('RangeNorth', 'logicGrid', 0, 40000),
+        $point('Sight', 'viewfinder', 30000, 0)];
     foreach (range(0, 299) as $n) { $points[] = $point(sprintf('Near%04d', $n), 'hiddenRing', 1000 + $n, 0); }
     foreach (range(0, 4999) as $n) { $points[] = $point(sprintf('Far%04d', $n), 'hiddenRing', 100000 + $n, 100000); }
     $index = BuildRadarIndex($points, $catalog);
@@ -97,6 +98,17 @@ function BuildRadarRuntimeFixture(string $output, string $worldPath, bool $probe
         $code[] = $let('HeightText', $b->method($get('SSRadarHeight' . $pin), 'TextBlock', 'GetText', [], FilterPointer($fn, 'HeightText')));
         return $l('HeightText');
     };
+    // What the search's reference model says each SSRadarScan call costs, for one search from start to end.
+    $searchCalls = static function (array $types, float $x, float $y, float $range, ?array $moved = null) use ($index): array {
+        $index = $moved ?? $index;
+        $query = BeginRadarQuery($index, ['x' => $x, 'y' => $y, 'z' => 0], $types, true, $range, 24, [], 'viewfinder');
+        $calls = [];
+        do { $before = $query['processed']; $done = StepRadarQuery($index, $query, 128); $calls[] = $query['processed'] - $before; } while (!$done);
+        return $calls;
+    };
+    $oneCall = static function (array $types, float $x, float $y, float $range) use ($searchCalls): void {
+        if (count($searchCalls($types, $x, $y, $range)) !== 1) { throw new LogicException('This fixture step expects a search that ends within one call.'); }
+    };
     $height = static fn(int $pin, string $expected): object => $b->call('KismetTextLibrary', 'EqualEqual_TextText', [$text($pin), $b->call('KismetTextLibrary', 'Conv_StringToText', [FilterExpr('StringConst', ['Value' => $expected])])]);
     $visibility = static fn(): object => $b->method($get('SSRadarCanvas'), 'Widget', 'GetVisibility');
     $code[] = $let('Radar', FilterExpr('DynamicCast', ['ClassPtr' => $radarClass, 'TargetExpression' => $b->call('WidgetBlueprintLibrary', 'Create', [FilterExpr('Self'), FilterExpr('ObjectConst', ['Value' => $radarClass]), FilterExpr('ObjectConst', ['Value' => 0])])]));
@@ -131,38 +143,48 @@ function BuildRadarRuntimeFixture(string $output, string $worldPath, bool $probe
     $assert($intEqual($count(), 0), 'teleport discards previous points');
     $step();
     $assert($intEqual($count(), 3), 'return across cells refreshes');
+    $oneCall(['hiddenCube'], 0, 0, 20000);
     $select('SaveStats.Type.hiddenCube', true); $step();
-    $assert($intEqual($count(), 4), 'optional matching site included');
+    $assert($intEqual($count(), 3), 'a daily site with no live puzzle on it stays off');
     $select('SaveStats.Type.hiddenCube', false, false); $step();
     $assert($intEqual($get('SSRadarVisitedLastUpdate'), 0), 'disabled radar stops work');
-    $assert($intEqual($count(), 0), 'disabling clears cached points');
+    $assert($math('EqualEqual_ByteByte', $visibility(), FilterExpr('ByteConst', ['Value' => 1])), 'disabling hides radar');
+    // 300 rings stand in the player's own cell: the search takes three calls, and shows the
+    // nearest found so far after each.
+    $dense = $searchCalls(['hiddenRing'], 0, 0, 20000);
+    if (count($dense) !== 3 || $dense[0] !== 128 || $dense[1] !== 128 || $dense[2] >= 128) { throw new LogicException('The dense search is expected to take two full calls and part of a third.'); }
     $select('SaveStats.Type.hiddenRing'); $step();
     $assert($intEqual($get('SSRadarVisitedLastUpdate'), 128), 'first update visits budget');
-    $assert($intEqual($count(), 0), 'partial query not committed');
+    $assert($intEqual($count(), 24), 'pins found so far show before the search ends');
+    $assert($get('SSRadarScanActive'), 'the search is still running');
     $step();
     $assert($intEqual($get('SSRadarVisitedLastUpdate'), 128), 'second update visits budget');
     $step();
-    $assert($intEqual($get('SSRadarVisitedLastUpdate'), 44), 'final update ignores 5000 distant points');
+    $assert($intEqual($get('SSRadarVisitedLastUpdate'), $dense[2]), 'final update ignores 5000 distant points');
+    $assert($math('Not_PreBool', $get('SSRadarScanActive')), 'the search has ended');
+    $assert($math('LessEqual_IntInt', $get('SSRadarRing'), $get('SSRadarMaxRing')), 'the search stops once the nearest 24 are certain');
     $assert($intEqual($count(), 24), 'fixed nearest 24 cap');
     $expectedFirst = array_search('Near0000', $index['pointIds'], true);
     $code[] = $array('Array_Get', $get('SSRadarDisplayIndices'), $int(0), $l('Point'));
     $assert($intEqual($l('Point'), $expectedFirst), 'nearest point first');
     $step(15000, 1000);
-    $assert($intEqual($get('SSRadarVisitedLastUpdate'), 128), 'same-cell teleport starts a new bounded query');
-    $assert($intEqual($count(), 0), 'same-cell teleport clears old display');
-    $assert($math('NearlyEqual_FloatFloat', $get('SSRadarScanX'), $float(15000), $float(0.001)), 'same-cell query anchor replaced');
+    if ($searchCalls(['hiddenRing'], 15000, 1000, 20000)[0] !== 128) { throw new LogicException('The search after the jump is expected to fill its first call.'); }
+    $assert($intEqual($get('SSRadarVisitedLastUpdate'), 128), 'a 150m jump starts a new bounded search');
+    $assert($intEqual($count(), 24), 'a jump keeps the pins that still fit while the new search runs');
+    $assert($math('NearlyEqual_FloatFloat', $get('SSRadarScanX'), $float(15000), $float(0.001)), 'search anchor replaced');
     $select('None');
-    $assert($intEqual($count(), 0), 'clearing selection immediately clears points');
-    $assert($math('EqualEqual_ByteByte', $visibility(), FilterExpr('ByteConst', ['Value' => 1])), 'clearing immediately hides radar');
     $assert($math('EqualEqual_BoolBool', $get('SSRadarScanActive'), $bool(false)), 'clearing invalidates unfinished query');
+    $step(15000, 1000);
+    $assert($intEqual($count(), 0), 'no ticked type leaves no pin');
+    $oneCall(['logicGrid'], 0, 0, 5000);
     $setView(0, 2); $select('SaveStats.Type.logicGrid'); $step();
     $assert($intEqual($count(), 2), '50m includes exact boundary and excludes just outside');
     $assert($at(1, 'Y', -96), '50m boundary projects to circle edge');
     $setView(3, 2);
-    $assert($intEqual($count(), 0), 'zoom change discards old query immediately');
-    $step();
+    $assert($get('SSRadarDirty'), 'zoom change asks for a new search');
+    foreach ($searchCalls(['logicGrid'], 0, 0, 40000) as $unused) { $step(); }
     $assert($intEqual($count(), 7), '400m includes all cardinal boundaries and excludes outside');
-    $assert($intEqual($math('Subtract_IntInt', $get('SSRadarMaxRow'), $get('SSRadarRow')), -1), '400m traverses every row to completion');
+    $assert($intEqual($math('Subtract_IntInt', $get('SSRadarRing'), $get('SSRadarMaxRing')), 1), '400m search goes through every ring');
     $assert($math('NearlyEqual_FloatFloat', $get('SSRadarRadiusCm'), $float(40000), $float(0.01)), '400m runtime range');
     $setView(99, -99);
     $assert($intEqual($get('SSRadarZoomIndex'), 3), 'zoom clamps upper preset');
@@ -178,11 +200,22 @@ function BuildRadarRuntimeFixture(string $output, string $worldPath, bool $probe
     $step(12000, 0);
     $assert($intEqual($count(), 24), 'ordinary movement refresh preserves previous display');
     $setView(1, 1);
+    $oneCall(['hiddenCube', 'logicGrid'], 0, 0, 10000);
     $code[] = RadarContext($l('Radar'), FilterCall($setSelection, [$int(OverlayTypeBit('hiddenCube') | OverlayTypeBit('logicGrid')), $bool(false), $bool(true)], 'FinalFunction'));
     $step();
     $assert($intEqual($count(), 5), 'multi-type mask merges both selected types inside 100m and skips unselected types');
     $code[] = $let('HeightText', $b->method($get('SSRadarCaption'), 'TextBlock', 'GetText', [], FilterPointer($fn, 'HeightText')));
     $assert($b->call('KismetTextLibrary', 'EqualEqual_TextText', [$l('HeightText'), $b->call('KismetTextLibrary', 'Conv_StringToText', [FilterExpr('StringConst', ['Value' => '2 puzzle types'])])]), 'multi-type caption counts selected types');
+    // A Sightseer's photo can stand away from the cell its point is filed in: here 210 m west of
+    // it, 90 m from the player. Only the Sightseers' own wider search can find it.
+    $sight = array_search('Sight', $index['pointIds'], true);
+    $moved = $index; $moved['positions'][$sight]['x'] = 9000.0;
+    $code[] = $array('Array_Set', $get('SSRadarX'), $int($sight), $float(9000), $bool(false));
+    $code[] = RadarContext($l('Radar'), FilterCall($setSelection, [$int(OverlayTypeBit('hiddenCube') | OverlayTypeBit('viewfinder')), $bool(false), $bool(true)], 'FinalFunction'));
+    foreach ($searchCalls(['hiddenCube', 'viewfinder'], 0, 0, 10000, $moved) as $unused) { $step(); }
+    $assert($math('Not_PreBool', $get('SSRadarScanActive')), 'the search with Sightseers has ended');
+    $assert($intEqual($count(), 3), 'a moved Sightseer joins the two cubes in range');
+    $assert($array('Array_Contains', $get('SSRadarDisplayIndices'), $int($sight)), 'a Sightseer filed outside the range is found where its photo stands');
     $travel =static fn(string $n): object => $b->call('GameplayStatics', 'OpenLevel', [FilterExpr('Self'), FilterExpr('NameConst', ['Value' => '/Game/SaveStatsTests/' . $n]), $bool(true), FilterExpr('StringConst', ['Value' => '?game=/Script/Engine.GameModeBase'])]);
     if ($probeCreate) { $code = [$code[0]]; $assertions = ['probe native radar creation']; }
     if ($probeChecks !== null) { $code = array_slice($code, 0, $assertPositions[$probeChecks - 1]); $assertions = array_slice($assertions, 0, $probeChecks); }

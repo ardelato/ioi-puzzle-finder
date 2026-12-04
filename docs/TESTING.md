@@ -89,6 +89,11 @@ ordinary save backup before testing; no debug save or console command is needed.
   and check the pins and counts follow the new grids. Check Congruence
   (Autumn Falls), Myopia (Serene Deluge) and Lost Grids (Verdant Glen) are
   each listed in their own zone only.
+- Tick **All**, close the map and watch the compass in a dense area: the
+  nearest pins should be on it within about a second and the rest fill in
+  behind them, at the 100 m and 400 m ranges, standing and walking. Pins
+  already on the compass should stay while it searches again. Frame rate
+  should be no lower than with one type ticked.
 - Play in sparse and dense areas at several zoom levels. Report stutters or
   delayed compass updates with location and type; do not infer an FPS improvement
   solely from the engine regression tests.

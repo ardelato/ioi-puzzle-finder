@@ -443,6 +443,12 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         'SSRadarMinCol' => 0, 'SSRadarMaxCol' => -1, 'SSRadarCursor' => 0, 'SSRadarEnd' => 0, 'SSRadarVisitedLastUpdate' => 0, 'SSRadarVisitedTotal' => 0,
         'SSRadarZoomIndex' => 1, 'SSRadarSizeIndex' => 1, 'SSRadarRevision' => 0, 'SSRadarProgressQueriesTotal' => 0,
         'SSRadarFocusPuzzleId' => 0] as $n => $v) { $b->scalar('Int', $n, $v); }
+    // The search goes outward from the player's cell a ring of cells at a time; within a ring,
+    // type by type and row by row (see BeginRadarQuery, which it follows step for step).
+    foreach (['SSRadarScanCellX' => 0, 'SSRadarScanCellY' => 0, 'SSRadarRing' => 0, 'SSRadarMaxRing' => 0, 'SSRadarLastRow' => -1, 'SSRadarSide' => -1,
+        'SSRadarPassMinCol' => 0, 'SSRadarPassMaxCol' => -1, 'SSRadarWideMinCol' => 0, 'SSRadarWideMaxCol' => -1, 'SSRadarWideMinRow' => 0, 'SSRadarWideMaxRow' => -1] as $n => $v) { $b->scalar('Int', $n, $v); }
+    $b->scalar('Bool', 'SSRadarWide', 0);
+    $b->scalar('Float', 'SSRadarEdgeCm', 0);
     // Per-pin cache of the type whose icon is currently on the pin's brush (-1 = unknown).
     for ($pin = 0; $pin < 24; $pin++) { $b->scalar('Int', 'SSRadarPinType' . $pin, -1); }
     foreach (['SSRadarPlayerX', 'SSRadarPlayerY', 'SSRadarPlayerZ', 'SSRadarYaw', 'SSRadarScanX', 'SSRadarScanY', 'SSRadarWait'] as $n) { $b->scalar('Float', $n, 0); }
@@ -468,7 +474,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $settingsPackage = OverlayImport($b->asset, RADAR_SETTINGS_PACKAGE, 0, '/Script/CoreUObject', 'Package');
     $b->native['RadarSettings'] = OverlayImport($b->asset, RADAR_SETTINGS_CLASS, $settingsPackage, '/Script/Engine', 'BlueprintGeneratedClass');
     $b->native['KismetInputLibrary'] = OverlayImport($b->asset, 'KismetInputLibrary', $b->native['Engine'], '/Script/CoreUObject', 'Class');
-    foreach (['SSRadarOffsets' => $index['offsets'], 'SSRadarSpawn' => $index['isSpawn'], 'SSRadarRanks' => $index['pointRanks'], 'SSRadarPuzzleIds' => $index['puzzleIds'], 'SSRadarBestIndices' => [], 'SSRadarDisplayIndices' => []] as $n => $v) { $b->arrayField('Int', $n, $v); }
+    foreach (['SSRadarOffsets' => $index['offsets'], 'SSRadarSpawn' => $index['isSpawn'], 'SSRadarRanks' => $index['pointRanks'], 'SSRadarPuzzleIds' => $index['puzzleIds'], 'SSRadarBestIndices' => [], 'SSRadarDisplayIndices' => [], 'SSRadarMergeIndices' => []] as $n => $v) { $b->arrayField('Int', $n, $v); }
     $b->arrayField('Int', 'SSRadarPentadRelicIndices', $index['pentadRelicIndices']);
     $b->arrayField('Int', 'SSRadarHubAvailabilityZones', $index['hubAvailabilityZones']);
     $b->arrayField('Int', 'SSRadarPentadIds', $pentadIds);
@@ -538,7 +544,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     foreach ($b->class->LoadedProperties as $property) { if ($property->Name === 'SSRadarBeaconEggs') { $property->Inner->PropertyClass = $b->native['Actor']; } }
     foreach (['SSRadarSetSelection', 'SSRadarSetView', 'SSRadarApplyView', 'SSRadarChangeZoom', 'SSRadarCycleSize', 'SSRadarToggleEnabled', 'SSRadarIsSolved', 'SSRadarAcknowledgeMapProgress', 'SSRadarSetMapWidget', 'SSRadarMapRefresh',
         'SSRadarRefreshAvailability', 'SSRadarIsPuzzleAvailable', 'SSRadarRefreshSites', 'SSRadarRefreshRoam', 'SSRadarSitePuzzle', 'SSRadarIsSiteLive', 'SSRadarSiteIcon', 'SSRadarRefreshPentadFocus', 'SSRadarRefreshSight', 'SSRadarSightState', 'SSRadarSightCoord', 'SSRadarIsPentadRelicVisible', 'SSRadarMatchesPentadFocus', 'SSRadarHandleShortcut', ...array_values($inputCallbacks),
-        'SSRadarLoadSettings', 'SSRadarSaveSettings', 'SSRadarRequestSave', 'SSRadarRegisterKeys', 'SSRadarRebind', 'SSRadarResetKeys', 'SSRadarSetHideDone', 'SSRadarSetHideLandmarks', 'SSRadarApplyIcon', 'SSRadarStartScan', 'SSRadarScan', 'SSRadarIsPointShown', 'SSRadarPruneDisplay', 'SSRadarRender', 'SSRadarRenderMarkers', 'SSRadarInitMaze', 'SSRadarRefreshMaze', 'SSRadarRenderMaze', 'SSRadarUpdate', 'SSRadarTick', 'OnInitialized', 'Construct', 'Destruct'] as $fn) { $b->reserve($fn); }
+        'SSRadarLoadSettings', 'SSRadarSaveSettings', 'SSRadarRequestSave', 'SSRadarRegisterKeys', 'SSRadarRebind', 'SSRadarResetKeys', 'SSRadarSetHideDone', 'SSRadarSetHideLandmarks', 'SSRadarApplyIcon', 'SSRadarStartScan', 'SSRadarScan', 'SSRadarPublish', 'SSRadarIsPointShown', 'SSRadarPruneDisplay', 'SSRadarRender', 'SSRadarRenderMarkers', 'SSRadarInitMaze', 'SSRadarRefreshMaze', 'SSRadarRenderMaze', 'SSRadarUpdate', 'SSRadarTick', 'OnInitialized', 'Construct', 'Destruct'] as $fn) { $b->reserve($fn); }
     $specialCompletion = AddRadarSpecialCompletion($b, $index['specialCompletions'] ?? []);
     $makeVec = static fn(object $x, object $y): object => $math('MakeVector2D', $x, $y);
     $labelText = static fn(string $n, string $text): object => $b->method($state($n), 'TextBlock', 'SetText', [$b->call('KismetTextLibrary', 'Conv_StringToText', [FilterExpr('StringConst', ['Value' => $text])])]);
@@ -967,36 +973,58 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
             $b->call('KismetStringLibrary', 'Concat_StrStr', [$b->call('KismetStringLibrary', 'Conv_IntToString', [$l('Count')]), FilterExpr('StringConst', ['Value' => ' puzzle types'])])])]),
         ['label' => 'Done']];
     $b->define('SSRadarApplyIcon', [], ['Count' => 'Int', 'Last' => 'Int', 'Type' => 'Int', 'Bit' => 'Int'], $parts);
-    $floorCell = static fn(object $position, int $origin): object => $math('Subtract_IntInt', $math('FFloor', $math('Divide_FloatFloat', $position, $f(20000))), $i($origin));
-    // A daily Sightseer's point is filed in the grid by the spot it is solved from, and its photo
-    // stands up to a cell away: with Sightseer ticked the search takes one more cell each way.
-    $scanReach = static fn(): object => $viewType === false ? $state('SSRadarRadiusCm') : $math('Add_FloatFloat', $state('SSRadarRadiusCm'),
-        $math('SelectFloat', $f(20000), $f(0), $math('NotEqual_IntInt', $math('And_IntInt', $state('SSRadarSelectedMask'), $i(OverlayTypeBit('viewfinder'))), $i(0))));
+    $floorCell = static fn(object $position, int $origin): object => $math('Subtract_IntInt', $math('FFloor', $math('Divide_FloatFloat', $position, $f($index['cellSizeCm']))), $i($origin));
+    $cellCm = (float)$index['cellSizeCm'];
+    $typeCount = count($index['typeKeys']);
+    // Every expression is built anew for each use: one node must not sit in two places of the code.
+    $bounds = static fn(string $prefix, callable $reach): array => [
+        $set($prefix . 'MinCol', $math('Max', $floorCell($math('Subtract_FloatFloat', $state('SSRadarPlayerX'), $reach()), $index['originCellX']), $i(0))),
+        $set($prefix . 'MaxCol', $math('Min', $floorCell($math('Add_FloatFloat', $state('SSRadarPlayerX'), $reach()), $index['originCellX']), $i($index['width'] - 1))),
+        $set($prefix . 'MinRow', $math('Max', $floorCell($math('Subtract_FloatFloat', $state('SSRadarPlayerY'), $reach()), $index['originCellY']), $i(0))),
+        $set($prefix . 'MaxRow', $math('Min', $floorCell($math('Add_FloatFloat', $state('SSRadarPlayerY'), $reach()), $index['originCellY']), $i($index['height'] - 1)))];
+    // How far the player stands inside their cell along one axis, from its low side.
+    $inCell = static fn(string $axis, int $origin): object => $math('Subtract_FloatFloat', $state('SSRadarPlayer' . $axis),
+        $math('Multiply_FloatFloat', $math('Conv_IntToFloat', $math('Add_IntInt', $state('SSRadarScanCell' . $axis), $i($origin))), $f($cellCm)));
+    $nearSide = static fn(string $axis, int $origin): object => $math('FMin', $inCell($axis, $origin), $math('Subtract_FloatFloat', $f($cellCm), $inCell($axis, $origin)));
     $startParts = [$array('Array_Clear', $state('SSRadarBestIndices')), $array('Array_Clear', $state('SSRadarBestDistances')),
         $set('SSRadarScanX', $state('SSRadarPlayerX')), $set('SSRadarScanY', $state('SSRadarPlayerY')),
-        $set('SSRadarMinCol', $math('Max', $floorCell($math('Subtract_FloatFloat', $state('SSRadarPlayerX'), $scanReach()), $index['originCellX']), $i(0))),
-        $set('SSRadarMaxCol', $math('Min', $floorCell($math('Add_FloatFloat', $state('SSRadarPlayerX'), $scanReach()), $index['originCellX']), $i($index['width'] - 1))),
-        $set('SSRadarMinRow', $math('Max', $floorCell($math('Subtract_FloatFloat', $state('SSRadarPlayerY'), $scanReach()), $index['originCellY']), $i(0))),
-        $set('SSRadarMaxRow', $math('Min', $floorCell($math('Add_FloatFloat', $state('SSRadarPlayerY'), $scanReach()), $index['originCellY']), $i($index['height'] - 1))),
+        ...$bounds('SSRadar', static fn(): object => $state('SSRadarRadiusCm')),
+        // A daily Sightseer's point is filed in the grid by the spot it is solved from, and its photo
+        // stands up to 200 m away: Sightseers are searched over that much more ground.
+        ...($viewType === false ? [] : $bounds('SSRadarWide', static fn(): object => $math('Add_FloatFloat', $state('SSRadarRadiusCm'), $f(RADAR_WIDE_REACH_CM)))),
         $setBool('SSRadarDirty', $bool(false)), $setBool('SSRadarScanActive', $bool(true)),
-        // No row is loaded yet: SSRadarScan advances to the first selected type, in type order.
-        $set('SSRadarRow', $math('Add_IntInt', $state('SSRadarMaxRow'), $i(1))), $set('SSRadarCursor', $i(0)), $set('SSRadarEnd', $i(0)), $set('SSRadarScanType', $i(-1)),
-        $unless($math('BooleanAND', $math('LessEqual_IntInt', $state('SSRadarMinCol'), $state('SSRadarMaxCol')), $math('LessEqual_IntInt', $state('SSRadarMinRow'), $state('SSRadarMaxRow'))), 'Empty'), $jump('Done'),
-        // Empty bounds: no type is visited and the next SSRadarScan commits an empty result.
-        ['label' => 'Empty'], $set('SSRadarScanType', $i(count($index['typeKeys']) + 1)), ['label' => 'Done']];
+        // Nothing is loaded yet: SSRadarScan starts at the first ring's first selected type.
+        $setBool('SSRadarWide', $bool(false)), $set('SSRadarRing', $i(0)), $set('SSRadarScanType', $i(-1)), $set('SSRadarCursor', $i(0)), $set('SSRadarEnd', $i(0)),
+        $set('SSRadarMaxRing', $i(0)), $set('SSRadarEdgeCm', $f(0)), $set('SSRadarScanCellX', $i(0)), $set('SSRadarScanCellY', $i(0)),
+        // No cell in reach: one empty ring, then the Sightseers' wider search.
+        $unless($math('BooleanAND', $math('LessEqual_IntInt', $state('SSRadarMinCol'), $state('SSRadarMaxCol')), $math('LessEqual_IntInt', $state('SSRadarMinRow'), $state('SSRadarMaxRow'))), 'Done'),
+        $set('SSRadarScanCellX', $floorCell($state('SSRadarPlayerX'), $index['originCellX'])), $set('SSRadarScanCellY', $floorCell($state('SSRadarPlayerY'), $index['originCellY'])),
+        $set('SSRadarMaxRing', $math('Max', $i(0), $math('Max',
+            $math('Max', $math('Subtract_IntInt', $state('SSRadarScanCellX'), $state('SSRadarMinCol')), $math('Subtract_IntInt', $state('SSRadarMaxCol'), $state('SSRadarScanCellX'))),
+            $math('Max', $math('Subtract_IntInt', $state('SSRadarScanCellY'), $state('SSRadarMinRow')), $math('Subtract_IntInt', $state('SSRadarMaxRow'), $state('SSRadarScanCellY')))))),
+        // The distance to the nearest side of the player's own cell: what the first ring makes certain.
+        $set('SSRadarEdgeCm', $math('FMin', $nearSide('X', $index['originCellX']), $nearSide('Y', $index['originCellY']))),
+        ['label' => 'Done']];
     $b->define('SSRadarStartScan', [], [], $startParts);
     $fn = $b->functions['SSRadarScan'];
     $l = static fn(string $n): object => FilterVariable($fn, $n);
     $let = static fn(string $n, object $e): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $l($n), 'Expression' => $e]);
+    $step = static fn(): object => $set('SSRadarVisitedLastUpdate', $math('Add_IntInt', $state('SSRadarVisitedLastUpdate'), $i(1)));
+    $ringRow = static fn(int $sign): object => $math('Add_IntInt', $state('SSRadarScanCellY'), $math('Multiply_IntInt', $state('SSRadarRing'), $i($sign)));
+    $ringCol = static fn(int $sign): object => $math('Add_IntInt', $state('SSRadarScanCellX'), $math('Multiply_IntInt', $state('SSRadarRing'), $i($sign)));
+    // Each call takes at most 128 steps: a point visited, or a row segment looked up.
     $scan = [$set('SSRadarVisitedLastUpdate', $i(0)), ['label' => 'Loop'],
-        $unless($math('Less_IntInt', $state('SSRadarVisitedLastUpdate'), $i(128)), 'Done'),
-        $unless($math('LessEqual_IntInt', $state('SSRadarRow'), $state('SSRadarMaxRow')), 'NextType'),
-        $unless($math('Less_IntInt', $state('SSRadarCursor'), $state('SSRadarEnd')), 'NextRow'),
+        $unless($math('Less_IntInt', $state('SSRadarVisitedLastUpdate'), $i(128)), 'Publish'),
+        $unless($math('Less_IntInt', $state('SSRadarCursor'), $state('SSRadarEnd')), 'NextSegment'),
         $let('Point', $state('SSRadarCursor')), $set('SSRadarCursor', $math('Add_IntInt', $state('SSRadarCursor'), $i(1))),
-        $set('SSRadarVisitedLastUpdate', $math('Add_IntInt', $state('SSRadarVisitedLastUpdate'), $i(1))),
-        $set('SSRadarVisitedTotal', $math('Add_IntInt', $state('SSRadarVisitedTotal'), $i(1))),
-        // Roaming points come in one pass after the types, so each is checked for its own type.
-        $unless($math('GreaterEqual_IntInt', $state('SSRadarScanType'), $i(count($index['typeKeys']))), 'Typed'),
+        $step(), $set('SSRadarVisitedTotal', $math('Add_IntInt', $state('SSRadarVisitedTotal'), $i(1))),
+        // Distance first: it is cheap, and most points the search passes are out of range.
+        $array('Array_Get', $state('SSRadarX'), $l('Point'), $l('X')), $array('Array_Get', $state('SSRadarY'), $l('Point'), $l('Y')),
+        $let('DX', $math('Subtract_FloatFloat', $l('X'), $state('SSRadarScanX'))), $let('DY', $math('Subtract_FloatFloat', $l('Y'), $state('SSRadarScanY'))),
+        $let('Distance', $math('Add_FloatFloat', $math('Multiply_FloatFloat', $l('DX'), $l('DX')), $math('Multiply_FloatFloat', $l('DY'), $l('DY')))),
+        $unless($math('LessEqual_FloatFloat', $l('Distance'), $math('Multiply_FloatFloat', $state('SSRadarRadiusCm'), $state('SSRadarRadiusCm'))), 'Loop'),
+        // Roaming points come in one pass after the rings, so each is checked for its own type.
+        $unless($math('GreaterEqual_IntInt', $state('SSRadarScanType'), $i($typeCount)), 'Typed'),
         $array('Array_Get', $state('SSRadarPointTypes'), $l('Point'), $l('Cell')),
         $array('Array_Get', $state('SSRadarTypeBits'), $l('Cell'), $l('Bit')),
         $unless($math('NotEqual_IntInt', $math('And_IntInt', $state('SSRadarSelectedMask'), $l('Bit')), $i(0)), 'Loop'),
@@ -1010,11 +1038,6 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $let('PuzzleId', $localCall('SSRadarSitePuzzle', [$l('Point')])),
         $unless($math('Greater_IntInt', $l('PuzzleId'), $i(0)), 'Loop'),
         ['label' => 'Fixed'],
-        // Distance first: it is cheap, and the grid cells hold many points out of range.
-        $array('Array_Get', $state('SSRadarX'), $l('Point'), $l('X')), $array('Array_Get', $state('SSRadarY'), $l('Point'), $l('Y')),
-        $let('DX', $math('Subtract_FloatFloat', $l('X'), $state('SSRadarScanX'))), $let('DY', $math('Subtract_FloatFloat', $l('Y'), $state('SSRadarScanY'))),
-        $let('Distance', $math('Add_FloatFloat', $math('Multiply_FloatFloat', $l('DX'), $l('DX')), $math('Multiply_FloatFloat', $l('DY'), $l('DY')))),
-        $unless($math('LessEqual_FloatFloat', $l('Distance'), $math('Multiply_FloatFloat', $state('SSRadarRadiusCm'), $state('SSRadarRadiusCm'))), 'Loop'),
         $unless($localCall('SSRadarMatchesPentadFocus', [$l('Point'), $l('PuzzleId')]), 'Loop'),
         $array('Array_Get', $state('SSRadarHubAvailabilityZones'), $l('Point'), $l('AvailabilityZone')),
         // Daily (Hub) puzzles show only while daily puzzles are on.
@@ -1035,22 +1058,72 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $array('Array_Insert', $state('SSRadarBestIndices'), $l('Point'), $l('Insert')), $array('Array_Insert', $state('SSRadarBestDistances'), $l('Distance'), $l('Insert')),
         $unless($math('Greater_IntInt', $array('Array_Length', $state('SSRadarBestIndices')), $i(24)), 'Loop'),
         $array('Array_Remove', $state('SSRadarBestIndices'), $i(24)), $array('Array_Remove', $state('SSRadarBestDistances'), $i(24)), $jump('Loop'),
-        ['label' => 'NextRow'], $set('SSRadarRow', $math('Add_IntInt', $state('SSRadarRow'), $i(1))),
-        $unless($math('LessEqual_IntInt', $state('SSRadarRow'), $state('SSRadarMaxRow')), 'NextType'), $jump('LoadRow'),
-        // The current type is exhausted: continue with the next selected type over the same bounds.
-        ['label' => 'NextType'], $set('SSRadarScanType', $math('Add_IntInt', $state('SSRadarScanType'), $i(1))),
-        $unless($math('Less_IntInt', $state('SSRadarScanType'), $i(count($index['typeKeys']))), 'Roaming'),
+        // The segment has run out. After the roaming points, that ends the search.
+        ['label' => 'NextSegment'], $unless($math('Less_IntInt', $state('SSRadarScanType'), $i($typeCount)), 'Commit'),
+        $step(),
+        $unless($math('GreaterEqual_IntInt', $state('SSRadarScanType'), $i(0)), 'NextType'),
+        $set('SSRadarSide', $math('Add_IntInt', $state('SSRadarSide'), $i(1))),
+        // A ring's top and bottom rows are whole; between them it is one cell at each end.
+        $unless($math('BooleanOR', $state('SSRadarWide'), $math('BooleanOR', $math('EqualEqual_IntInt', $state('SSRadarRow'), $ringRow(-1)), $math('EqualEqual_IntInt', $state('SSRadarRow'), $ringRow(1)))), 'Ends'),
+        $unless($math('EqualEqual_IntInt', $state('SSRadarSide'), $i(0)), 'NextRow'),
+        $let('Cell', $state('SSRadarPassMinCol')), $let('Offset', $state('SSRadarPassMaxCol')), $jump('Load'),
+        ['label' => 'Ends'], $unless($math('Less_IntInt', $state('SSRadarSide'), $i(2)), 'NextRow'),
+        $let('Cell', $math('SelectInt', $ringCol(-1), $ringCol(1), $math('EqualEqual_IntInt', $state('SSRadarSide'), $i(0)))), $let('Offset', $l('Cell')),
+        $unless($math('BooleanAND', $math('GreaterEqual_IntInt', $l('Cell'), $state('SSRadarMinCol')), $math('LessEqual_IntInt', $l('Cell'), $state('SSRadarMaxCol'))), 'Loop'),
+        // Columns Cell to Offset of the row: two reads give the segment's points.
+        ['label' => 'Load'], $unless($math('LessEqual_IntInt', $l('Cell'), $l('Offset')), 'Loop'),
+        $let('Bit', $math('Add_IntInt', $math('Subtract_IntInt', $l('Offset'), $l('Cell')), $i(1))),
+        $let('Cell', $math('Add_IntInt', $math('Multiply_IntInt', $state('SSRadarScanType'), $i($index['width'] * $index['height'])), $math('Add_IntInt', $math('Multiply_IntInt', $state('SSRadarRow'), $i($index['width'])), $l('Cell')))),
+        $array('Array_Get', $state('SSRadarOffsets'), $l('Cell'), $l('Offset')), $set('SSRadarCursor', $l('Offset')),
+        $array('Array_Get', $state('SSRadarOffsets'), $math('Add_IntInt', $l('Cell'), $l('Bit')), $l('Offset')), $set('SSRadarEnd', $l('Offset')), $jump('Loop'),
+        ['label' => 'NextRow'], $set('SSRadarRow', $math('Add_IntInt', $state('SSRadarRow'), $i(1))), $set('SSRadarSide', $i(-1)),
+        $unless($math('LessEqual_IntInt', $state('SSRadarRow'), $state('SSRadarLastRow')), 'NextType'), $jump('Loop'),
+        // The next selected type with rows in this ring. After the Sightseers' own search, the roaming points.
+        ['label' => 'NextType'], $unless($math('Not_PreBool', $state('SSRadarWide')), 'Roaming'),
+        $set('SSRadarScanType', $math('Add_IntInt', $state('SSRadarScanType'), $i(1))),
+        $unless($math('Less_IntInt', $state('SSRadarScanType'), $i($typeCount)), 'RingDone'),
         $array('Array_Get', $state('SSRadarTypeBits'), $state('SSRadarScanType'), $l('Bit')),
         $unless($math('NotEqual_IntInt', $math('And_IntInt', $state('SSRadarSelectedMask'), $l('Bit')), $i(0)), 'NextType'),
-        $set('SSRadarRow', $state('SSRadarMinRow')),
-        ['label' => 'LoadRow'], $let('Cell', $math('Add_IntInt', $math('Multiply_IntInt', $state('SSRadarScanType'), $i($index['width'] * $index['height'])), $math('Add_IntInt', $math('Multiply_IntInt', $state('SSRadarRow'), $i($index['width'])), $state('SSRadarMinCol')))),
-        $array('Array_Get', $state('SSRadarOffsets'), $l('Cell'), $l('Offset')), $set('SSRadarCursor', $l('Offset')),
-        $array('Array_Get', $state('SSRadarOffsets'), $math('Add_IntInt', $l('Cell'), $math('Add_IntInt', $math('Subtract_IntInt', $state('SSRadarMaxCol'), $state('SSRadarMinCol')), $i(1))), $l('Offset')), $set('SSRadarEnd', $l('Offset')), $jump('Loop'),
-        // After the last type, the roaming points behind the indexed ones: no grid, one row.
-        ['label' => 'Roaming'], $unless($math('EqualEqual_IntInt', $state('SSRadarScanType'), $i(count($index['typeKeys']))), 'Commit'),
-        $set('SSRadarRow', $state('SSRadarMaxRow')), $set('SSRadarCursor', $i(count($index['positions']))), $set('SSRadarEnd', $array('Array_Length', $state('SSRadarX'))), $jump('Loop'),
-        ['label' => 'Commit'], $set('SSRadarDisplayIndices', $state('SSRadarBestIndices')), $setBool('SSRadarScanActive', $bool(false)), $set('SSRadarWait', $f(0.5)), ['label' => 'Done']];
+        // Sightseers take no part in the rings: they have a search of their own after them.
+        ...($viewType === false ? [] : [$unless($math('NotEqual_IntInt', $state('SSRadarScanType'), $i($viewType)), 'NextType')]),
+        $set('SSRadarRow', $math('Max', $ringRow(-1), $state('SSRadarMinRow'))), $set('SSRadarLastRow', $math('Min', $ringRow(1), $state('SSRadarMaxRow'))),
+        $set('SSRadarPassMinCol', $math('Max', $ringCol(-1), $state('SSRadarMinCol'))), $set('SSRadarPassMaxCol', $math('Min', $ringCol(1), $state('SSRadarMaxCol'))),
+        ['label' => 'Rows'], $set('SSRadarSide', $i(-1)),
+        $unless($math('LessEqual_IntInt', $state('SSRadarRow'), $state('SSRadarLastRow')), 'NextType'), $jump('Loop'),
+        // The ring is done: every point not yet seen is at least the ring's width past the
+        // player's cell away. Once the 24 nearest so far are all nearer than that, they are final.
+        ['label' => 'RingDone'], $set('SSRadarRing', $math('Add_IntInt', $state('SSRadarRing'), $i(1))), $set('SSRadarScanType', $i(-1)),
+        $unless($math('LessEqual_IntInt', $state('SSRadarRing'), $state('SSRadarMaxRing')), 'Sightseers'),
+        $unless($math('GreaterEqual_IntInt', $array('Array_Length', $state('SSRadarBestIndices')), $i(24)), 'Loop'),
+        $array('Array_Get', $state('SSRadarBestDistances'), $i(23), $l('ExistingDistance')),
+        $let('Distance', $math('Add_FloatFloat', $state('SSRadarEdgeCm'), $math('Multiply_FloatFloat', $math('Conv_IntToFloat', $math('Subtract_IntInt', $state('SSRadarRing'), $i(1))), $f($cellCm)))),
+        $unless($math('LessEqual_FloatFloat', $l('ExistingDistance'), $math('Multiply_FloatFloat', $l('Distance'), $l('Distance'))), 'Loop'),
+        // After the rings, Sightseers if ticked: every row of their wider bounds, whole.
+        ['label' => 'Sightseers'],
+        ...($viewType === false ? [] : [
+            $unless($math('NotEqual_IntInt', $math('And_IntInt', $state('SSRadarSelectedMask'), $i(OverlayTypeBit('viewfinder'))), $i(0)), 'Roaming'),
+            $setBool('SSRadarWide', $bool(true)), $set('SSRadarScanType', $i($viewType)), $set('SSRadarSide', $i(-1)),
+            $set('SSRadarRow', $state('SSRadarWideMinRow')), $set('SSRadarLastRow', $state('SSRadarWideMaxRow')),
+            $set('SSRadarPassMinCol', $state('SSRadarWideMinCol')), $set('SSRadarPassMaxCol', $state('SSRadarWideMaxCol')),
+            $unless($math('Greater_IntInt', $state('SSRadarRow'), $state('SSRadarLastRow')), 'Loop')]),
+        // Last, the roaming points behind the indexed ones: no grid, one segment.
+        ['label' => 'Roaming'], $setBool('SSRadarWide', $bool(false)), $set('SSRadarScanType', $i($typeCount)), $set('SSRadarCursor', $i(count($index['positions']))), $set('SSRadarEnd', $array('Array_Length', $state('SSRadarX'))), $jump('Loop'),
+        ['label' => 'Commit'], $set('SSRadarDisplayIndices', $state('SSRadarBestIndices')), $setBool('SSRadarScanActive', $bool(false)), $set('SSRadarWait', $f(0.5)), $jump('Done'),
+        // Out of steps for this call: show what has been found so far.
+        ['label' => 'Publish'], $localCall('SSRadarPublish'), ['label' => 'Done']];
     $b->define('SSRadarScan', [], ['Point' => 'Int', 'PuzzleId' => 'Int', 'AvailabilityZone' => 'Int', 'Spawn' => 'Int', 'Rank' => 'Int', 'Insert' => 'Int', 'ExistingPoint' => 'Int', 'ExistingRank' => 'Int', 'Cell' => 'Int', 'Offset' => 'Int', 'Bit' => 'Int', 'X' => 'Float', 'Y' => 'Float', 'DX' => 'Float', 'DY' => 'Float', 'Distance' => 'Float', 'ExistingDistance' => 'Float'], $scan);
+    // While a search runs, the compass shows the nearest pins found so far, then the pins it
+    // showed before that still fit. The finished search replaces both.
+    $fn = $b->functions['SSRadarPublish'];
+    $l = static fn(string $n): object => FilterVariable($fn, $n);
+    $let = static fn(string $n, object $e): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $l($n), 'Expression' => $e]);
+    $b->define('SSRadarPublish', [], ['Index' => 'Int', 'Point' => 'Int'], [
+        $set('SSRadarMergeIndices', $state('SSRadarBestIndices')), $let('Index', $i(0)),
+        ['label' => 'Loop'], $unless($math('BooleanAND', $math('Less_IntInt', $l('Index'), $array('Array_Length', $state('SSRadarDisplayIndices'))), $math('Less_IntInt', $array('Array_Length', $state('SSRadarMergeIndices')), $i(24))), 'Done'),
+        $array('Array_Get', $state('SSRadarDisplayIndices'), $l('Index'), $l('Point')), $let('Index', $math('Add_IntInt', $l('Index'), $i(1))),
+        $unless($math('Not_PreBool', $array('Array_Contains', $state('SSRadarMergeIndices'), $l('Point'))), 'Loop'),
+        $array('Array_Insert', $state('SSRadarMergeIndices'), $l('Point'), $array('Array_Length', $state('SSRadarMergeIndices'))), $jump('Loop'),
+        ['label' => 'Done'], $set('SSRadarDisplayIndices', $state('SSRadarMergeIndices'))]);
     // Whether a point the compass already shows still qualifies now: its type is selected, daily
     // puzzles are on if it is one, and it is live, available, in the Pentad focus and unsolved.
     $fn = $b->functions['SSRadarIsPointShown'];
@@ -1446,7 +1519,8 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
             'indexedBy' => 'catalog position', 'rows' => count($countRows), 'perTickBudget' => 96, 'requestLifetimeTicks' => 40, 'hubRule' => 'Hub puzzles count only while GetAllActiveSandboxPuzzleDataOfTypeInZone lists them'], 'selectionFunction' => 'SSRadarSetSelection', 'updateFunction' => 'SSRadarUpdate', 'initiallyHidden' => true,
         'selectionField' => 'SSRadarSelectedMask', 'selectionMode' => 'multiple via SSRadarSelectedMask', 'selectionParameters' => ['SelectedMask' => 'Int', 'IncludeSites' => 'Bool', 'Enabled' => 'Bool'],
         'typeBits' => array_combine($index['typeKeys'], $typeBits), 'typeMask' => $radarMask, 'typeBitsField' => 'SSRadarTypeBits', 'pointTypesField' => 'SSRadarPointTypes',
-        'scanOrder' => 'selected types in radar type order over one bounds computation; one commit after the last selected type',
+        'cellSizeCm' => $index['cellSizeCm'], 'publishFunction' => 'SSRadarPublish',
+        'scanOrder' => 'rings of cells outward from the player, selected types in radar type order within a ring; found pins shown after every call; stops once the nearest 24 are certain; then Sightseers over wider bounds, then roaming points',
         'pinIcons' => ['texturesField' => 'SSRadarTypeTextures', 'cacheFields' => 'SSRadarPinType0..23', 'rule' => 'each pin shows its point type icon; brush set only when the cached type differs'],
         'caption' => ['none' => 'Puzzle compass', 'one' => 'type display name', 'many' => 'N puzzle types'],
         'mapMarkers' => ['renderFunction' => 'SSRadarRenderMarkers', 'slots' => $markerSlots,
