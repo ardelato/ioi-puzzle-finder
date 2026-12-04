@@ -194,6 +194,9 @@ function BuildRadarIndex(array $renderPoints, ?array $catalog = null, float $cel
 // The compass searches outward from the player a ring of cells at a time, so a cell is a good
 // deal smaller than the widest range (400 m).
 const RADAR_CELL_CM = 10000;
+// The most steps one call of the search takes (a point visited, or a row segment looked up).
+// The compass calls it every 0.1 s.
+const RADAR_SCAN_STEPS = 128;
 // A daily Sightseer is filed in the grid by the spot it is solved from; its photo, where its pin
 // goes once the game shows it, stands up to this far away.
 const RADAR_WIDE_REACH_CM = 20000;
@@ -399,7 +402,7 @@ function VisitRadarPoint(array $index, array &$state, int $i, int $type): void
  * Each call takes at most budget steps: a point visited, kept or not, or a row segment looked
  * up. Consumers discard the state and start a new query after selection changes.
  */
-function StepRadarQuery(array $index, array &$state, int $budget = 128): bool
+function StepRadarQuery(array $index, array &$state, int $budget = RADAR_SCAN_STEPS): bool
 {
     if ($budget < 1) { throw new InvalidArgumentException('Radar query budget must be positive.'); }
     $cells = $index['width'] * $index['height'];

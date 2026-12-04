@@ -1016,9 +1016,9 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $step = static fn(): object => $set('SSRadarVisitedLastUpdate', $math('Add_IntInt', $state('SSRadarVisitedLastUpdate'), $i(1)));
     $ringRow = static fn(int $sign): object => $math('Add_IntInt', $state('SSRadarScanCellY'), $math('Multiply_IntInt', $state('SSRadarRing'), $i($sign)));
     $ringCol = static fn(int $sign): object => $math('Add_IntInt', $state('SSRadarScanCellX'), $math('Multiply_IntInt', $state('SSRadarRing'), $i($sign)));
-    // Each call takes at most 128 steps: a point visited, or a row segment looked up.
+    // Each call takes at most RADAR_SCAN_STEPS steps: a point visited, or a row segment looked up.
     $scan = [$set('SSRadarVisitedLastUpdate', $i(0)), ['label' => 'Loop'],
-        $unless($math('Less_IntInt', $state('SSRadarVisitedLastUpdate'), $i(128)), 'Publish'),
+        $unless($math('Less_IntInt', $state('SSRadarVisitedLastUpdate'), $i(RADAR_SCAN_STEPS)), 'Publish'),
         $unless($math('Less_IntInt', $state('SSRadarCursor'), $state('SSRadarEnd')), 'NextSegment'),
         $let('Point', $state('SSRadarCursor')), $set('SSRadarCursor', $math('Add_IntInt', $state('SSRadarCursor'), $i(1))),
         $step(), $set('SSRadarVisitedTotal', $math('Add_IntInt', $state('SSRadarVisitedTotal'), $i(1))),
@@ -1533,7 +1533,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         'settings' => ['package' => RADAR_SETTINGS_PACKAGE, 'class' => RADAR_SETTINGS_CLASS, 'slot' => RADAR_SETTINGS_SLOT, 'userIndex' => 0, 'fields' => array_keys(RadarSettingsFields()),
             'catalogKey' => RadarSettingsCatalogKey(), 'load' => 'SSRadarLoadSettings in OnInitialized (revision unchanged)', 'save' => 'SSRadarSaveSettings after every applied change',
             'savedBy' => ['SSRadarSetSelection', 'SSRadarSetView', 'SSRadarSetHideDone', 'SSRadarSetHideLandmarks', 'SSRadarRebind', 'SSRadarResetKeys']],
-        'heightDeadbandCm' => 1000, 'pinLimit' => 24, 'candidateBudget' => 128, 'updateIntervalSeconds' => 0.1,
+        'heightDeadbandCm' => 1000, 'pinLimit' => 24, 'candidateBudget' => RADAR_SCAN_STEPS, 'updateIntervalSeconds' => 0.1,
         'candidateIntervalSeconds' => 0.5, 'displacementInvalidationCm' => 5000, 'indexedPoints' => count($index['positions']), 'gridWidth' => $index['width'], 'gridHeight' => $index['height'],
         'functionNames' => array_keys($b->functions), 'counts' => ['request' => 'SSRadarRequestCounts(Zone)', 'left' => 'SSRadarCountLeft', 'total' => 'SSRadarCountTotal', 'zone' => 'SSRadarCountZone', 'revision' => 'SSRadarCountRevision',
             'indexedBy' => 'catalog position', 'rows' => count($countRows), 'perTickBudget' => 96, 'requestLifetimeTicks' => 40, 'hubRule' => 'Hub puzzles count only while GetAllActiveSandboxPuzzleDataOfTypeInZone lists them'], 'selectionFunction' => 'SSRadarSetSelection', 'updateFunction' => 'SSRadarUpdate', 'initiallyHidden' => true,
