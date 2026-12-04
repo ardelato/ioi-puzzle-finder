@@ -75,7 +75,7 @@ CheckRadarHud($textureNames === array_map(static fn(string $key): string => GetO
 $scanCode = json_encode([$radarFunctions['SSRadarScan']->ScriptBytecode, $radarFunctions['SSRadarStartScan']->ScriptBytecode], JSON_THROW_ON_ERROR);
 CheckRadarHud(str_contains($scanCode, '"SSRadarTypeBits"') && str_contains($scanCode, '"SSRadarSelectedMask"') && str_contains($scanCode, '"SSRadarScanType"') && str_contains($scanCode, '"SSRadarMinRow"'), 'Radar scan must walk every type selected in SSRadarSelectedMask.');
 $publishIndex = array_search('SSRadarPublish', array_column($radar->Exports, 'ObjectName'), true) + 1;
-CheckRadarHud(str_contains($scanCode, '"SSRadarRing"') && str_contains($scanCode, '"SSRadarMaxRing"') && str_contains($scanCode, '"SSRadarEdgeCm"') && isset($radarFields['SSRadarMergeIndices'])
+CheckRadarHud(str_contains($scanCode, '"SSRadarRing"') && str_contains($scanCode, '"SSRadarMaxRing"') && str_contains($scanCode, '"SSRadarEdgeCm"') && isset($radarFields['SSRadarMergeIndices'], $radarFields['SSRadarMergeDistances'])
     && isset($radarFunctions['SSRadarPublish']) && str_contains($scanCode, '"StackNode":' . $publishIndex . ','),
     'Radar scan must go ring by ring from the player and publish what it has found when a call runs out of steps.');
 CheckRadarHud($radarManifest['cellSizeCm'] == RADAR_CELL_CM && count($radarDefaults['SSRadarOffsets']->Value) === count($radarIndex['typeKeys']) * $radarIndex['width'] * $radarIndex['height'] + 1, 'Radar must search the index at its own cell size.');

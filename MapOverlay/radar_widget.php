@@ -481,6 +481,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     foreach ($pentadLocal as $axis => $values) { $b->arrayField($axis === 'Known' ? 'Int' : 'Float', 'SSRadarPentadLocal' . $axis, $values); }
     foreach (['x', 'y', 'z'] as $axis) { $b->arrayField('Float', 'SSRadar' . strtoupper($axis), array_column($index['positions'], $axis)); }
     $b->arrayField('Float', 'SSRadarBestDistances', []);
+    $b->arrayField('Float', 'SSRadarMergeDistances', []);
     $b->arrayField('Name', 'SSRadarTypeTags', array_map(static fn(string $key): string => 'SaveStats.Type.' . $key, $index['typeKeys']));
     $b->arrayField('Int', 'SSRadarPointTypes', array_values($pointTypes));
     $b->arrayField('Int', 'SSRadarTypeBits', $typeBits);
@@ -1115,17 +1116,33 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         // Out of steps for this call: show what has been found so far.
         ['label' => 'Publish'], $localCall('SSRadarPublish'), ['label' => 'Done']];
     $b->define('SSRadarScan', [], ['Point' => 'Int', 'PuzzleId' => 'Int', 'AvailabilityZone' => 'Int', 'Spawn' => 'Int', 'Rank' => 'Int', 'Insert' => 'Int', 'ExistingPoint' => 'Int', 'ExistingRank' => 'Int', 'Cell' => 'Int', 'Offset' => 'Int', 'Bit' => 'Int', 'X' => 'Float', 'Y' => 'Float', 'DX' => 'Float', 'DY' => 'Float', 'Distance' => 'Float', 'ExistingDistance' => 'Float'], $scan);
-    // While a search runs, the compass shows the nearest pins found so far, then the pins it
-    // showed before that still fit. The finished search replaces both.
+    // While a search runs, the compass shows the nearest 24 of the pins found so far and the pins
+    // it showed before that are still in range. Standing still, the pins it showed are the nearest
+    // there are, so a search that starts over (a Skydrop drifted, a daily list came in) changes
+    // nothing on screen until it finds something nearer. The finished search replaces the lot.
     $fn = $b->functions['SSRadarPublish'];
     $l = static fn(string $n): object => FilterVariable($fn, $n);
     $let = static fn(string $n, object $e): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $l($n), 'Expression' => $e]);
-    $b->define('SSRadarPublish', [], ['Index' => 'Int', 'Point' => 'Int'], [
-        $set('SSRadarMergeIndices', $state('SSRadarBestIndices')), $let('Index', $i(0)),
-        ['label' => 'Loop'], $unless($math('BooleanAND', $math('Less_IntInt', $l('Index'), $array('Array_Length', $state('SSRadarDisplayIndices'))), $math('Less_IntInt', $array('Array_Length', $state('SSRadarMergeIndices')), $i(24))), 'Done'),
+    $b->define('SSRadarPublish', [], ['Index' => 'Int', 'Point' => 'Int', 'Insert' => 'Int', 'X' => 'Float', 'Y' => 'Float', 'DX' => 'Float', 'DY' => 'Float', 'Distance' => 'Float', 'ExistingDistance' => 'Float'], [
+        $set('SSRadarMergeIndices', $state('SSRadarBestIndices')), $set('SSRadarMergeDistances', $state('SSRadarBestDistances')), $let('Index', $i(0)),
+        ['label' => 'Loop'], $unless($math('Less_IntInt', $l('Index'), $array('Array_Length', $state('SSRadarDisplayIndices'))), 'Done'),
         $array('Array_Get', $state('SSRadarDisplayIndices'), $l('Index'), $l('Point')), $let('Index', $math('Add_IntInt', $l('Index'), $i(1))),
         $unless($math('Not_PreBool', $array('Array_Contains', $state('SSRadarMergeIndices'), $l('Point'))), 'Loop'),
-        $array('Array_Insert', $state('SSRadarMergeIndices'), $l('Point'), $array('Array_Length', $state('SSRadarMergeIndices'))), $jump('Loop'),
+        // A roaming point that has since gone is no point at all.
+        $unless($math('Less_IntInt', $l('Point'), $array('Array_Length', $state('SSRadarX'))), 'Loop'),
+        $array('Array_Get', $state('SSRadarX'), $l('Point'), $l('X')), $array('Array_Get', $state('SSRadarY'), $l('Point'), $l('Y')),
+        $let('DX', $math('Subtract_FloatFloat', $l('X'), $state('SSRadarScanX'))), $let('DY', $math('Subtract_FloatFloat', $l('Y'), $state('SSRadarScanY'))),
+        $let('Distance', $math('Add_FloatFloat', $math('Multiply_FloatFloat', $l('DX'), $l('DX')), $math('Multiply_FloatFloat', $l('DY'), $l('DY')))),
+        $unless($math('LessEqual_FloatFloat', $l('Distance'), $math('Multiply_FloatFloat', $state('SSRadarRadiusCm'), $state('SSRadarRadiusCm'))), 'Loop'),
+        $let('Insert', $i(0)),
+        ['label' => 'Find'], $unless($math('Less_IntInt', $l('Insert'), $array('Array_Length', $state('SSRadarMergeIndices'))), 'Insert'),
+        $array('Array_Get', $state('SSRadarMergeDistances'), $l('Insert'), $l('ExistingDistance')),
+        $unless($math('LessEqual_FloatFloat', $l('ExistingDistance'), $l('Distance')), 'Insert'),
+        $let('Insert', $math('Add_IntInt', $l('Insert'), $i(1))), $jump('Find'),
+        ['label' => 'Insert'], $unless($math('Less_IntInt', $l('Insert'), $i(24)), 'Loop'),
+        $array('Array_Insert', $state('SSRadarMergeIndices'), $l('Point'), $l('Insert')), $array('Array_Insert', $state('SSRadarMergeDistances'), $l('Distance'), $l('Insert')),
+        $unless($math('Greater_IntInt', $array('Array_Length', $state('SSRadarMergeIndices')), $i(24)), 'Loop'),
+        $array('Array_Remove', $state('SSRadarMergeIndices'), $i(24)), $array('Array_Remove', $state('SSRadarMergeDistances'), $i(24)), $jump('Loop'),
         ['label' => 'Done'], $set('SSRadarDisplayIndices', $state('SSRadarMergeIndices'))]);
     // Whether a point the compass already shows still qualifies now: its type is selected, daily
     // puzzles are on if it is one, and it is live, available, in the Pentad focus and unsolved.

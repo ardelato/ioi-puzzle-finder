@@ -164,6 +164,17 @@ function BuildRadarRuntimeFixture(string $output, string $worldPath, bool $probe
     $assert($math('Not_PreBool', $get('SSRadarScanActive')), 'the search has ended');
     $assert($math('LessEqual_IntInt', $get('SSRadarRing'), $get('SSRadarMaxRing')), 'the search stops once the nearest 24 are certain');
     $assert($intEqual($count(), 24), 'fixed nearest 24 cap');
+    // A search that starts over while the player stands still leaves the pins as they are: the
+    // nearest are on screen already, and what a new search finds first is no nearer.
+    $code[] = $array('Array_Get', $get('SSRadarDisplayIndices'), $int(23), $l('Point'));
+    $code[] = $let('Revision', $l('Point'));
+    $code[] = FilterExpr('LetBool', ['VariableExpression' => $get('SSRadarDirty'), 'AssignmentExpression' => $bool(true)]);
+    $step();
+    $assert($get('SSRadarScanActive'), 'the search has started over');
+    $code[] = $array('Array_Get', $get('SSRadarDisplayIndices'), $int(23), $l('Point'));
+    $assert($math('BooleanAND', $intEqual($count(), 24), $math('EqualEqual_IntInt', $l('Point'), $l('Revision'))), 'a search that starts over keeps the nearest pins on screen');
+    $step(); $step();
+    $assert($math('Not_PreBool', $get('SSRadarScanActive')), 'the second search has ended');
     $expectedFirst = array_search('Near0000', $index['pointIds'], true);
     $code[] = $array('Array_Get', $get('SSRadarDisplayIndices'), $int(0), $l('Point'));
     $assert($intEqual($l('Point'), $expectedFirst), 'nearest point first');
