@@ -80,6 +80,15 @@ ordinary save backup before testing; no debug save or console command is needed.
   "Skydrop - Daily" or "Armillary Rings - Daily" on hover. Walk to a teal one
   of each and check the puzzle is there; solve it and check its pin goes from
   the map and compass and the row's count drops.
+- In Lucent Waters open **Clusters** (the last category before Other) and
+  tick Ascension and Underclued. Violet pins should appear on the cluster
+  islands, named "Ascension Cluster" or "Underclued Cluster" on hover, and
+  each row should count the unsolved grids out now (at most 14 and 5). Check
+  they stay with **Show daily puzzles** off. Solve one and check its pin
+  goes from the map and compass and the row's count drops. Restart the game
+  and check the pins and counts follow the new grids. Check Congruence
+  (Autumn Falls), Myopia (Serene Deluge) and Lost Grids (Verdant Glen) are
+  each listed in their own zone only.
 - Play in sparse and dense areas at several zoom levels. Report stutters or
   delayed compass updates with location and type; do not infer an FPS improvement
   solely from the engine regression tests.
