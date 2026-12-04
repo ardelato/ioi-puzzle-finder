@@ -146,9 +146,67 @@ function BuildOverlayData(array $puzzleMap, array $solvedPids, array $staticRema
     ksort($markers, SORT_NUMERIC);
     ksort($unlocated, SORT_NUMERIC);
     $markers = AssignOverlayMysteryZones($markers);
-    $spawnSites = BuildOverlaySpawnSites($spawnRows, $unlocated);
+    $clusterPuzzles = BuildOverlayClusterPuzzles($puzzleMap, $solved);
+    foreach ($clusterPuzzles as $pid => $unused) {
+        if (isset($markers[$pid]) || isset($unlocated[$pid])) { throw new RuntimeException("Cluster puzzle ID belongs to another source group: $pid"); }
+    }
+    $clusterSites = BuildOverlayClusterSites($spawnRows, $clusterPuzzles);
+    $spawnSites = (array)BuildOverlaySpawnSites($spawnRows, $unlocated) + $clusterSites;
+    ksort($spawnSites, SORT_STRING);
+    $spawnSites = (object)$spawnSites;
     $counts['spawn'] = ['sites' => count((array)$spawnSites), 'renderPoints' => count((array)$spawnSites), 'visibleByDefault' => false];
-    return ['markers' => (object)$markers, 'unlocated' => (object)$unlocated, 'spawnSites' => $spawnSites, 'counts' => $counts];
+    $counts['cluster'] = ['puzzles' => count($clusterPuzzles), 'sites' => count($clusterSites)];
+    return ['markers' => (object)$markers, 'unlocated' => (object)$unlocated, 'spawnSites' => $spawnSites, 'clusterPuzzles' => (object)$clusterPuzzles, 'counts' => $counts];
+}
+
+/**
+ * Every unsolved puzzle of a cluster's pool, by puzzle ID. None has a place of its own: the
+ * game deals some of them onto the cluster's spots each time it starts.
+ */
+function BuildOverlayClusterPuzzles(array $puzzleMap, array $solved): array
+{
+    $puzzles = [];
+    foreach ($puzzleMap as $entry) {
+        $pid = filter_var($entry->pid ?? null, FILTER_VALIDATE_INT);
+        if ($pid === false || $pid <= 0 || isset($solved[$pid]) || ($entry->family ?? '') !== 'cluster') { continue; }
+        $cluster = OverlayClusterOfPool((string)($entry->cluster ?? ''));
+        if ($cluster === null) { continue; }
+        $puzzles[$pid] = ['pid' => $pid, 'ptype' => $cluster, 'pool' => (string)$entry->cluster, 'zoneIndex' => (int)($entry->zoneIndex ?? -1)];
+    }
+    ksort($puzzles, SORT_NUMERIC);
+    return $puzzles;
+}
+
+/**
+ * A cluster's spots, as sites only its own puzzles can stand on. The spawn table gives a
+ * spot no zone, so it takes the zone most of its cluster's puzzles are filed under.
+ */
+function BuildOverlayClusterSites(array $rows, array $clusterPuzzles): array
+{
+    $catalog = GetOverlayTypes();
+    $zoneVotes = [];
+    foreach ($clusterPuzzles as $puzzle) {
+        if ($puzzle['zoneIndex'] >= 1) { $zoneVotes[$puzzle['ptype']][$puzzle['zoneIndex']] = ($zoneVotes[$puzzle['ptype']][$puzzle['zoneIndex']] ?? 0) + 1; }
+    }
+    $sites = [];
+    foreach ($rows as $row) {
+        $row = (array)$row;
+        $container = trim((string)($row['containerType'] ?? ''));
+        $cluster = OverlayClusterOfPool(trim((string)($row['cluster'] ?? '')));
+        $position = OverlayPosition($row);
+        if ($cluster === null || $position === null || !isset($zoneVotes[$cluster]) || !str_starts_with(strtolower($container), 'cluster')) { continue; }
+        $votes = $zoneVotes[$cluster];
+        ksort($votes, SORT_NUMERIC);
+        $zone = (int)array_search(max($votes), $votes, true);
+        $siteId = 'site-' . substr(hash('sha256', json_encode([$container, (string)($row['localID'] ?? ''), $zone, $position], JSON_THROW_ON_ERROR)), 0, 16);
+        $sites[$siteId] = [
+            'siteId' => $siteId, 'ptype' => 'spawnSite', 'group' => 'spawn', 'iconKey' => 'spawnSite', 'cluster' => $cluster,
+            'label' => $catalog[$cluster]['name'] . ' cluster spot', 'zoneIndex' => $zone, 'containerType' => $container, 'allowedTypes' => [$cluster],
+            'geometry' => 'point', 'visibleByDefault' => false,
+            'locations' => [OverlayLocation(0, 'possibleSpawn', '', $position)],
+        ] + $position;
+    }
+    return $sites;
 }
 
 /**

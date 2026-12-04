@@ -26,7 +26,7 @@ function ExpectOverlayFailure(callable $operation, string $message): void
 
 $types = GetOverlayTypes();
 $nativeTypes = array_filter($types, fn(array $type): bool => $type['encyclopediaIconPackage'] !== null);
-CheckOverlay(count($nativeTypes) === 24, 'Every native encyclopedia puzzle must have a filter icon.');
+CheckOverlay(count($nativeTypes) === 29, 'Every native encyclopedia puzzle must have a filter icon.');
 CheckOverlay(array_keys(array_diff_key($types, $nativeTypes)) === ['levelRestrictionVolume', 'loreFragment', 'monolithFragment', 'spawnSite'], 'Special entries must retain their generated marker-icon fallback.');
 foreach ($nativeTypes as $type) {
     CheckOverlay(basename($type['encyclopediaIconPackage']) === $type['encyclopediaIconName'], 'Native texture object name differs from its package leaf.');
@@ -149,6 +149,36 @@ $unlocatedDocument->unlocated = (object)['12' => (object)['pid' => 12, 'ptype' =
     '9' => (object)['pid' => 9, 'ptype' => 'logicGrid', 'group' => 'static'], '15' => (object)['pid' => 15, 'group' => 'hub', 'reason' => 'missing_metadata']];
 CheckOverlay(OverlayRandomSpotHubTable($unlocatedDocument) === [['pid' => 7, 'ptype' => 'match3', 'zone' => 0], ['pid' => 12, 'ptype' => 'logicGrid', 'zone' => 3]], 'The random-spot table lists unlocated Hub puzzles of known type and zone, sorted by ID.');
 CheckOverlay(count(ExpandOverlayMarkers($multi, 1)) === 2, 'Smoke limit must bound puzzle records and spawn sites separately.');
+// A cluster's spot: a site of its own kind, named for its cluster, with its cluster's puzzles in the live table.
+$clusterSite = unserialize(serialize($site));
+$clusterSite->siteId = 'site-cccccccccccccccc';
+$clusterSite->cluster = 'clusterMyopia';
+$clusterSite->allowedTypes = ['clusterMyopia'];
+$clusterSite->zoneIndex = 6;
+$withCluster = unserialize(serialize($unlocatedDocument));
+$withCluster->spawnSites->{$clusterSite->siteId} = $clusterSite;
+$withCluster->clusterPuzzles = (object)['26' => (object)['pid' => 26, 'ptype' => 'clusterMyopia', 'pool' => 'myopia', 'zoneIndex' => 6]];
+$clusterPoints = array_column(ExpandOverlayMarkers($withCluster), null, 'actorName');
+$clusterPoint = $clusterPoints['SaveStatsSite_cccccccccccccccc_0'];
+CheckOverlay($clusterPoint->tags === ['SaveStatsOverlay', 'SaveStats.Source.cluster', 'SaveStats.Site.2', 'SaveStats.Type.clusterMyopia', 'SaveStats.TypeZone.clusterMyopia.6']
+    && $clusterPoint->cluster === 'clusterMyopia' && $clusterPoint->label === 'Myopia Cluster' && $clusterPoint->group === 'spawn' && !isset($clusterPoint->pid),
+    'A cluster spot must be a site with the cluster source tag, its cluster type and zone, and a cluster label.');
+CheckOverlay(!isset($clusterPoints['SaveStatsSite_aaaaaaaaaaaaaaaa_0']->cluster) && in_array('SaveStats.Source.spawn', $clusterPoints['SaveStatsSite_aaaaaaaaaaaaaaaa_0']->tags, true),
+    'A random-spot daily site must stay a daily site beside cluster spots.');
+CheckOverlay(OverlayRandomSpotHubTable($withCluster) === [['pid' => 7, 'ptype' => 'match3', 'zone' => 0], ['pid' => 12, 'ptype' => 'logicGrid', 'zone' => 3],
+    ['pid' => 26, 'ptype' => 'clusterMyopia', 'zone' => 6, 'cluster' => true]], 'Cluster puzzles must join the live table, marked as cluster puzzles.');
+$clusterPins = OverlayPinData(array_map(static fn(object $p): array => (array)$p, array_values($clusterPoints)), ['logicGrid', 'match3', 'clusterMyopia']);
+CheckOverlay(array_count_values($clusterPins['source'])[4] === 1 && array_count_values($clusterPins['source'])[2] === 1, 'A cluster spot pin must carry the cluster source, apart from daily sites.');
+foreach ([['cluster', 'logicGrid'], ['allowedTypes', ['clusterMyopia', 'logicGrid']], ['allowedTypes', ['clusterAscension']]] as [$field, $value]) {
+    $bad = unserialize(serialize($withCluster));
+    $bad->spawnSites->{$clusterSite->siteId}->$field = $value;
+    ExpectOverlayFailure(fn() => ExpandOverlayMarkers($bad), 'A cluster spot allowing anything but its own cluster was accepted.');
+}
+foreach (['12' => (object)['pid' => 12, 'ptype' => 'clusterMyopia'], '27' => (object)['pid' => 27, 'ptype' => 'logicGrid'], '28' => (object)['pid' => 29, 'ptype' => 'clusterMyopia']] as $key => $record) {
+    $bad = unserialize(serialize($withCluster));
+    $bad->clusterPuzzles->{$key} = $record;
+    ExpectOverlayFailure(fn() => OverlayRandomSpotHubTable($bad), 'A cluster puzzle that is also daily, of a non-cluster type or with a mismatched ID was accepted.');
+}
 $ordinary = unserialize(serialize($document));
 $ordinary->markers->{'100'}->locations[0]->label = '';
 CheckOverlay(str_ends_with(ExpandOverlayMarkers($ordinary)[0]->label, '- Location'), 'Single-point hover should supply a useful location label.');

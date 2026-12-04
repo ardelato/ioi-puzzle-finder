@@ -99,8 +99,7 @@ function AddRadarLiveSiteFunctions(RadarWidgetBuilder $b, array $index, array $i
     $resetPass = [$set('SSRadarSiteWork', $state('SSRadarSiteZeros')), $set('SSRadarSiteWorkType', $state('SSRadarSiteZeros')),
         $set('SSRadarSiteZoneCursor', $i(-1)), $set('SSRadarSiteActorCursor', $i(0)), $array('Array_Clear', $state('SSRadarSiteActors'))];
     $code = [
-        // Off: forget everything, so turning sites back on never shows an old assignment.
-        $unless($state('SSRadarIncludeSites'), 'Lost'),
+        // The pass runs with daily puzzles off too: cluster spots have no switch.
         $let('State', FilterExpr('DynamicCast', ['ClassPtr' => $b->native['SophiaGameState'], 'TargetExpression' => $b->call('GameplayStatics', 'GetGameState', [FilterExpr('Self')])])),
         $unless($valid($l('State')), 'Lost'),
         $unless($math('EqualEqual_ObjectObject', $l('State'), $state('SSRadarSiteState')), 'NewWorld'), $jump('Work'),
@@ -272,6 +271,6 @@ function AddRadarLiveSiteFunctions(RadarWidgetBuilder $b, array $index, array $i
         'actorsPerRefresh' => RADAR_LIVE_SITE_BUDGET, 'matchRadiusCm' => $index['siteMatchCm'], 'lookupCellCm' => $index['siteCellCm'],
         'sites' => count($index['siteX']) - 1, 'randomSpotHubIds' => count($index['liveIds']), 'siteTag' => 'SaveStats.Site.',
         'rule' => 'a site shows only while a spawned random-spot puzzle of the pin type stands on it; nearest allowed site wins',
-        'unreadyHidesSites' => true, 'publishOnlyOnChange' => true, 'runsOnlyWhileSitesOn' => true,
+        'unreadyHidesSites' => true, 'publishOnlyOnChange' => true, 'runsOnlyWhileSitesOn' => false,
         'runtimeEvidence' => 'isolated offline game 2026-11-24: 486/486 spawned random-spot puzzles matched distinct sites within 3.7 m'];
 }

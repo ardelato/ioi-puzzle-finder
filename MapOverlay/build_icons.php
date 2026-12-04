@@ -5,6 +5,11 @@ declare(strict_types=1);
 require_once __DIR__ . '/types.php';
 require_once __DIR__ . '/inject_markers.php';
 
+/** Pin rim colours: teal for daily puzzles, gold for ones that never move, violet for clusters. */
+const OVERLAY_RIM_DAILY = [95, 227, 240];
+const OVERLAY_RIM_STATIC = [227, 194, 122];
+const OVERLAY_RIM_CLUSTER = [196, 148, 255];
+
 /** Pack the established SaveStats artwork into the game's existing BGRA template. */
 function BuildOverlayIcon(string $type, ?string $sourcePath): GdImage
 {
@@ -105,7 +110,10 @@ function BuildOverlayIconsMain(array $argv): int
         if (!imagepng($gd, $pngPath)) { throw new RuntimeException('Cannot write packed icon image.'); }
         InjectIcon($template, $pngPath, $outputDir . DIRECTORY_SEPARATOR . $assetName);
         $pins = [];
-        foreach (['daily' => [OverlayDailyIconAsset($assetName), [95, 227, 240]], 'static' => [OverlayStaticIconAsset($assetName), [227, 194, 122]]] as $kind => [$pinName, $rim]) {
+        // A cluster's pins wear the cluster rim whichever set a pin is drawn from.
+        $rims = ($info['cluster'] ?? false) ? ['daily' => OVERLAY_RIM_CLUSTER, 'static' => OVERLAY_RIM_CLUSTER] : ['daily' => OVERLAY_RIM_DAILY, 'static' => OVERLAY_RIM_STATIC];
+        foreach (['daily' => OverlayDailyIconAsset($assetName), 'static' => OverlayStaticIconAsset($assetName)] as $kind => $pinName) {
+            $rim = $rims[$kind];
             $pinPath = $outputDir . DIRECTORY_SEPARATOR . $pinName . '.png';
             if (!imagepng(DiscOverlayIcon($gd, $rim), $pinPath)) { throw new RuntimeException('Cannot write map pin image.'); }
             InjectIcon($template, $pinPath, $outputDir . DIRECTORY_SEPARATOR . $pinName);

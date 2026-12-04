@@ -5,6 +5,13 @@
 - The Puzzles tab's **CATEGORIES** line has an arrow of its own: click it to
   close every open category at once, or to open them all when none is open.
   Ticks don't change.
+- Cluster puzzles are on the map and compass. Ascension, Underclued,
+  Congruence, Myopia and Lost Grids each have a row under a new **Clusters**
+  category in their own zone. Tick one and the unsolved grids the game has
+  on that cluster's spots are pinned with a violet rim; the row counts the
+  ones out now. The game deals new grids when it restarts, so they don't
+  follow **Show daily puzzles**. Your ticked types reset once with this
+  update, because the list of types grew.
 
 ## 0.4.0 (2026-12-01)
 

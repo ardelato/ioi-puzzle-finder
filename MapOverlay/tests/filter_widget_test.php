@@ -34,7 +34,11 @@ try {
     $manifest = $directory . '/manifest.json';
     copy(OverlayTestDataPath('BaseJsons/WBP_LargeMap.json'), $input);
     file_put_contents($snapshot, json_encode((object)[
-        'schemaVersion' => 2, 'spawnSites' => new stdClass(), 'markers' => (object)array_map(static fn(array $m): object => (object)[
+        // One cluster spot, so the cluster rows, switch and pin rule are generated against real data.
+        'schemaVersion' => 2, 'spawnSites' => (object)['site-cccccccccccccccc' => (object)['siteId' => 'site-cccccccccccccccc', 'ptype' => 'spawnSite', 'iconKey' => 'spawnSite', 'group' => 'spawn',
+            'cluster' => 'clusterMyopia', 'label' => 'Myopia cluster spot', 'zoneIndex' => 6, 'allowedTypes' => ['clusterMyopia'], 'geometry' => 'point', 'x' => 1.0, 'y' => 2.0, 'z' => 3.0,
+            'locations' => [(object)['index' => 0, 'role' => 'possibleSpawn', 'label' => '', 'x' => 1.0, 'y' => 2.0, 'z' => 3.0]]]],
+        'clusterPuzzles' => (object)['26' => (object)['pid' => 26, 'ptype' => 'clusterMyopia', 'pool' => 'myopia', 'zoneIndex' => 6]], 'markers' => (object)array_map(static fn(array $m): object => (object)[
             'pid' => $m[0], 'ptype' => $m[1], 'iconKey' => $m[1], 'group' => $m[2], 'label' => GetOverlayTypes()[$m[1]]['name'] . ' #' . $m[0], 'geometry' => 'point',
             'x' => 100.0 * $m[0], 'y' => 0.0, 'z' => 0.0, 'locations' => [(object)['index' => 0, 'role' => 'anchor', 'label' => '', 'x' => 100.0 * $m[0], 'y' => 0.0, 'z' => 0.0]]],
             ['100' => [100, 'hiddenRing', 'static'], '200' => [200, 'matchbox', 'static']]),
@@ -67,7 +71,7 @@ try {
     $details = json_decode(file_get_contents($manifest), false, 512, JSON_THROW_ON_ERROR);
     $generatedText = file_get_contents($output);
     CheckFilter(str_contains($generatedText, 'SSRadarIsSiteLive') && str_contains($generatedText, 'Show daily puzzles') && !str_contains($generatedText, 'Show possible sites'), 'Map site markers must ask the radar whether a random-spot puzzle stands on them.');
-    CheckFilter(count($details->functionNames) === 106 && count($details->checkboxNames) === 78, 'Filter manifest lost functions or controls.');
+    CheckFilter(count($details->functionNames) === 113 && count($details->checkboxNames) === 84, 'Filter manifest lost functions or controls.');
     // The return beacon: a hidden Great Pearl whose own marker is the beacon's pin.
     $generatedExports = array_column($generated->Exports, null, 'ObjectName');
     $generatedImport = static function (string $name) use ($generated): ?object {
@@ -127,7 +131,8 @@ try {
     $categoryCounts = json_encode($exports['SSOverlayRefreshCounts']->ScriptBytecode, JSON_THROW_ON_ERROR);
     $categories = (array)$details->categories;
     CheckFilter(array_column($categories, 'name') === ['Wall Slabs', 'Floor Slabs', 'Perspective', 'Environment', 'Spherical', 'Hidden Objects', 'Shiny', 'Interaction', 'Airborne', 'Movement',
-        'Enigmatic', 'Discreet', 'Covert', 'Unspecified', 'Cubic', 'Puzzle Box', 'Other'], 'The Puzzles tab must list the players\' categories, then Other.');
+        'Enigmatic', 'Discreet', 'Covert', 'Unspecified', 'Cubic', 'Puzzle Box', 'Clusters', 'Other'], 'The Puzzles tab must list the players\' categories, then Clusters, then Other.');
+    CheckFilter($categories['cluster']->types === array_keys(GetOverlayClusters()), 'The Clusters category must hold the five clusters and nothing else.');
     $listed = [];
     foreach ($categories as $categoryKey => $category) {
         $box = 'SSOverlayCat_' . $categoryKey;
@@ -438,6 +443,13 @@ try {
     CheckFilter(isset($exports['SSOverlayCheck_view_hideLandmarks'], $exports['SSOverlayLandmarksRefresh']) && str_contains($generatedText, 'Hide landmarks')
         && str_contains($initialize, '"Path":["SSRadarHideLandmarks"]') && str_contains($publish, '"VirtualFunctionName":"SSRadarSetHideLandmarks"'),
         'Hide landmarks must be a Puzzles tab switch that reaches the radar, which saves it, and comes back from the saved settings.');
+    // Cluster puzzles: no switch of their own; the Clusters category and its rows are the control.
+    CheckFilter(isset($exports['SSOverlayCheck_source_spawn']) && !isset($exports['SSOverlayCheck_source_cluster']) && !str_contains($generatedText, 'Show cluster puzzles')
+        && !str_contains($generatedText, 'SSOverlaySource_cluster'), 'Cluster puzzles must have no switch: their category tick shows and hides them.');
+    CheckFilter(isset($exports['SSOverlayCheck_type_clusterMyopia'], $exports['SSOverlayCount_clusterMyopia'], $exports['SSOverlayCat_cluster']), 'Each cluster needs a row with a count under the Clusters category.');
+    $pinDefaults = array_column($exports['Default__WBP_LargeMap_C']->Data, null, 'Name');
+    CheckFilter(in_array('Myopia Cluster', array_column($pinDefaults['SSOverlayPinIconNames']->Value, 'Value'), true) && in_array('Logic Grid - Daily', array_column($pinDefaults['SSOverlayPinIconNames']->Value, 'Value'), true)
+        && array_count_values(array_column($pinDefaults['SSOverlayPinSource']->Value, 'Value'))[4] === 1, 'A cluster pin must be named for its cluster and carry the cluster source.');
     $landmarksIndex = array_search($exports['SSOverlayLandmarksRefresh'], $generated->Exports, true) + 1;
     foreach (['SSOverlayHidePins', 'SSOverlayDropPins'] as $caller) {
         CheckFilter(str_contains(json_encode($exports[$caller]->ScriptBytecode, JSON_THROW_ON_ERROR), '"StackNode":' . $landmarksIndex . ','), $caller . ' must settle the landmarks: hidden with the switch on, shown again once the map closes.');

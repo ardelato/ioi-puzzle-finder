@@ -210,6 +210,16 @@ RadarCheck($liveQuery([], 'logicGrid') === [], 'An empty live pass hides every s
 RadarCheck($liveQuery($occupants, 'logicGrid', false) === [], 'Sites stay off while the sites toggle is off.');
 try { BuildRadarIndex([$site('bad-number', 0, 0, 0, ['logicGrid'])], $catalog); throw new RuntimeException('Site number zero was accepted.'); }
 catch (InvalidArgumentException) {}
+// Cluster spots: sites of their own kind, matched by their cluster's puzzles only.
+$clusterCatalog = $catalog + ['clusterMyopia' => []];
+$clusterIndex = BuildRadarIndex([
+    $site('cluster-spot', 1, 0, 0, ['clusterMyopia']) + ['cluster' => 'clusterMyopia', 'zoneIndex' => 6], $site('rune', 2, 50, 0, ['logicGrid']), RadarTestPoint('fixed', 50, 50) + ['pid' => 9],
+], $clusterCatalog, 20000, [['pid' => 26, 'ptype' => 'clusterMyopia', 'zone' => 6, 'cluster' => true], ['pid' => 700, 'ptype' => 'logicGrid', 'zone' => 6]]);
+$kinds = array_combine($clusterIndex['pointIds'], $clusterIndex['isSpawn']);
+RadarCheck($kinds === ['fixed' => 0, 'rune' => RADAR_SPAWN_DAILY, 'cluster-spot' => RADAR_SPAWN_CLUSTER], 'A point must say whether it is a fixed place, a daily site or a cluster spot.');
+RadarCheck($clusterIndex['randomSpotCount'] === [[6, 'clusterMyopia', 26, 1], [6, 'logicGrid', 700, 0]], 'Count rows must tell cluster puzzles from daily ones.');
+RadarCheck(RadarMatchLiveSites($clusterIndex, [['pid' => 26, 'x' => 40, 'y' => 0, 'z' => 0], ['pid' => 700, 'x' => 10, 'y' => 0, 'z' => 0]]) === [1 => [26, 3], 2 => [700, 2]],
+    'A cluster puzzle claims its cluster spot and a daily one its own site, however near the other stands.');
 try { BuildRadarIndex([$site('one', 1, 0, 0, ['logicGrid']), $site('two', 1, 5, 0, ['logicGrid'])], $catalog); throw new RuntimeException('One site number at two positions was accepted.'); }
 catch (InvalidArgumentException) {}
 // Roaming puzzles come without a zone: a coarse grid over the index gives one by position.

@@ -1371,8 +1371,9 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $bindClick('SSOverlayButton' . $action, $name);
     }
     // Rows follow the map's selected zone: only types with fixed or eligible Hub puzzles there are listed.
-    // Static puzzles list a type always; daily ones (fixed-spot or random-spot) only while daily puzzles are on.
-    $zonePresence = $dailyPresence = [];
+    // Static puzzles list a type always; daily ones (fixed-spot or random-spot) only while daily puzzles are on,
+    // and a cluster only in its own zone.
+    $zonePresence = $dailyPresence = $clusterPresence = [];
     foreach ((array)($document->markers ?? []) as $marker) {
         $zone = $marker->zoneIndex ?? null;
         if (!is_int($zone) || $zone <= 0 || !is_string($marker->ptype ?? null)) { continue; }
@@ -1382,7 +1383,10 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     foreach ((array)($document->spawnSites ?? []) as $site) {
         $zone = $site->zoneIndex ?? null;
         if (!is_int($zone) || $zone <= 0) { continue; }
-        foreach ((array)($site->allowedTypes ?? []) as $type) { if (is_string($type)) { $dailyPresence[$type][$zone] = true; } }
+        foreach ((array)($site->allowedTypes ?? []) as $type) {
+            if (!is_string($type)) { continue; }
+            if (isset($site->cluster)) { $clusterPresence[$type][$zone] = true; } else { $dailyPresence[$type][$zone] = true; }
+        }
     }
     $zoneFunction = count($asset->Exports) + 1;
     $zl = static fn(string $name): object => FilterVariable($zoneFunction, $name);
@@ -1426,7 +1430,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'CountsReady', 'BooleanExpression' => FilterCall($native['IsValid'], [FilterVariable($classIndex, 'SSOverlayRadarState', true)])]),
         $zlet('Left', $zoneRadar('SSRadarCountLeft')), $zlet('Total', $zoneRadar('SSRadarCountTotal')), $zlet('CountZone', $zoneRadar('SSRadarCountZone')),
         FilterExpr('LetBool', ['VariableExpression' => $zl('CountsValid'), 'AssignmentExpression' => FilterCall($native['BooleanAND'], [
-            FilterCall($native['EqualEqual_IntInt'], [$zl('CountZone'), $zoneState()]), FilterCall($native['Greater_IntInt'], [FilterCall($native['Array_Length'], [$zl('Total')]), FilterExpr('IntConst', ['Value' => 30])])])]),
+            FilterCall($native['EqualEqual_IntInt'], [$zl('CountZone'), $zoneState()]), FilterCall($native['Greater_IntInt'], [FilterCall($native['Array_Length'], [$zl('Total')]), FilterExpr('IntConst', ['Value' => OVERLAY_TYPE_SLOTS - 1])])])]),
         ['label' => 'CountsReady']);
     foreach ($typeFilters as $filter) {
         // Unknown zone (0) lists every type.
@@ -1454,6 +1458,16 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             $sites = $sites === null ? $match : FilterCall($native['BooleanOR'], [$sites, $match]);
         }
         if ($sites !== null) { $present = FilterCall($native['BooleanOR'], [$present, FilterCall($native['BooleanAND'], [FilterVariable($classIndex, 'SSOverlaySource_spawn', true), $sites])]); }
+        if (isset($clusterPresence[$filter['key']])) {
+            // A cluster is listed nowhere but its own zone, not even where the zone is unknown.
+            $present = null;
+            foreach (array_keys($clusterPresence[$filter['key']]) as $zone) {
+                $match = FilterCall($native['EqualEqual_IntInt'], [$zoneState(), FilterExpr('IntConst', ['Value' => $zone])]);
+                $present = $present === null ? $match : FilterCall($native['BooleanOR'], [$present, $match]);
+            }
+        } elseif ($catalog[$filter['key']]['cluster'] ?? false) {
+            $present = FilterExpr('False');
+        }
         // A type the switches leave nothing of here (Hide completed, Show daily puzzles) leaves the
         // list even when ticked; it stays ticked.
         array_push($zoneCode,

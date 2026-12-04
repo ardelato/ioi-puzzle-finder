@@ -118,8 +118,42 @@ Check(
 );
 Check(count((array)BuildOverlaySpawnSites([$spawn], [])) === 0, 'No possible sites are needed when every hub puzzle is located.');
 $types = GetOverlayTypes();
-Check(count($types) === 28 && $types['hiddenCube']['iconFile'] === 'ptype_scaled/hiddenCube.png' && $types['loreFragment']['iconFile'] === null, 'Type catalog must expose exact image paths and explicit fallbacks.');
-Check(count(array_unique(array_column($types, 'iconAsset'))) === 28, 'Icon asset identities must be unique.');
+Check(count($types) === 33 && $types['hiddenCube']['iconFile'] === 'ptype_scaled/hiddenCube.png' && $types['loreFragment']['iconFile'] === null, 'Type catalog must expose exact image paths and explicit fallbacks.');
+Check(count(array_unique(array_column($types, 'iconAsset'))) === 33, 'Icon asset identities must be unique.');
+// Clusters: five types after the puzzle types, wearing the Logic Grid's art.
+$clusterKeys = array_keys(GetOverlayClusters());
+Check($clusterKeys === ['clusterAscension', 'clusterCongruence', 'clusterLostGrids', 'clusterMyopia', 'clusterUnderclued'] && array_slice(array_keys($types), -5) === $clusterKeys,
+    'The five clusters must close the catalog.');
+Check($types['clusterAscension']['name'] === 'Ascension' && $types['clusterAscension']['iconFile'] === 'ptype_scaled/logicGrid.png' && $types['clusterAscension']['cluster'] === true
+    && $types['clusterAscension']['encyclopediaIconName'] === 'Logic_Grid' && !isset($types['logicGrid']['cluster']), 'A cluster must be named as players name it and reuse the Logic Grid art.');
+Check(OverlayClusterOfPool('Lobby') === 'clusterAscension' && OverlayClusterOfPool('HardCOWYC') === 'clusterUnderclued' && OverlayClusterOfPool('lostgridsMusic') === 'clusterLostGrids'
+    && OverlayClusterOfPool('Zone1') === null && OverlayClusterOfPool('') === null, 'Pool names must map to their cluster and nothing else.');
+// Every tickable type has a slot of its own in the 32-bit selection; the placeholder has none.
+$slots = array_map('OverlayCatalogSlot', array_keys(array_diff_key($types, ['spawnSite' => true])));
+Check($slots === range(0, 31) && OverlayTypeBit('clusterUnderclued') === -2147483648 && OverlayTypeBit('completeThePattern') === 1, 'Tickable types must fill slots 0 to 31, the last one on the sign bit.');
+try { OverlayCatalogSlot('spawnSite'); Check(false, 'The random-spot placeholder must have no selection slot.'); } catch (InvalidArgumentException) {}
+Check(GetOverlayCategories()['cluster'] === ['name' => 'Clusters', 'types' => $clusterKeys] && array_intersect(GetOverlayCategories()['other']['types'] ?? [], $clusterKeys) === [],
+    'Clusters must be listed under their own category.');
+$clusterEntry = static fn(int $pid, string $pool): object => (object)((array)Entry($pid, 'cluster') + ['cluster' => $pool]);
+$clusterMap = [(object)(['zoneIndex' => '3'] + (array)$clusterEntry(50, 'Lobby')), (object)(['zoneIndex' => '3'] + (array)$clusterEntry(51, 'Lobby')),
+    (object)(['zoneIndex' => '4'] + (array)$clusterEntry(52, 'Lobby')), (object)(['zoneIndex' => '4'] + (array)$clusterEntry(53, 'Cong')),
+    $clusterEntry(54, 'SomeOtherPool'), Entry(55, 'cluster'), Entry(56, 'static', 'logicGrid', [$point])];
+$clusterRow = static fn(string $pool, string $id, array $more = []): array => $more + ['containerType' => 'ClusterRune', 'zoneIndex' => '0', 'cluster' => $pool, 'x' => '1', 'y' => '2', 'z' => '3', 'localID' => $id, 'ptypeList' => 'logicGrid'];
+$clusterData = BuildOverlayData($clusterMap, [51], [56], [], [$clusterRow('Lobby', 'a'), $clusterRow('Lobby', 'b', ['x' => '9']), $clusterRow('Cong', 'c'),
+    $clusterRow('myopia', 'd'), $clusterRow('Lobby', 'e', ['containerType' => 'Rune']), $clusterRow('Lobby', 'f', ['x' => INF])]);
+$clusterPuzzles = (array)$clusterData['clusterPuzzles'];
+Check(array_keys($clusterPuzzles) === [50, 52, 53] && $clusterPuzzles[50] === ['pid' => 50, 'ptype' => 'clusterAscension', 'pool' => 'Lobby', 'zoneIndex' => 3]
+    && $clusterPuzzles[53]['ptype'] === 'clusterCongruence', 'Unsolved puzzles of a known cluster pool, and only those, must be exported as cluster puzzles.');
+$clusterSites = array_values(array_filter((array)$clusterData['spawnSites'], static fn(array $site): bool => isset($site['cluster'])));
+usort($clusterSites, static fn(array $a, array $b): int => [$a['cluster'], $a['x']] <=> [$b['cluster'], $b['x']]);
+Check(count($clusterSites) === 3 && count((array)$clusterData['spawnSites']) === 3 && array_column($clusterSites, 'cluster') === ['clusterAscension', 'clusterAscension', 'clusterCongruence']
+    && $clusterSites[0]['allowedTypes'] === ['clusterAscension'] && $clusterSites[0]['ptype'] === 'spawnSite' && $clusterSites[0]['group'] === 'spawn'
+    && $clusterSites[0]['label'] === 'Ascension cluster spot', 'Each spot of a cluster with puzzles must become a site only that cluster can stand on.');
+Check($clusterSites[0]['zoneIndex'] === 3 && $clusterSites[2]['zoneIndex'] === 4, 'A cluster spot must take the zone most of its cluster puzzles are filed under.');
+Check($clusterData['counts']['cluster'] === ['puzzles' => 3, 'sites' => 3] && !isset(((array)$clusterData['markers'])[50]) && !isset(((array)$clusterData['unlocated'])[50]),
+    'Cluster puzzles must be counted apart and stay out of the static and daily lists.');
+Check((array)$data['clusterPuzzles'] === [] && $data['counts']['cluster'] === ['puzzles' => 0, 'sites' => 0], 'A cluster spot without cluster puzzles must add nothing.');
+try { BuildOverlayData($clusterMap, [], [50, 56], [], []); Check(false, 'A cluster puzzle listed as static must be rejected.'); } catch (RuntimeException) {}
 foreach ($types as $type) {
     Check(preg_match('/^SSIcon[0-9]{3}$/', $type['iconAsset']) === 1, 'Icon assets must use fixed nine-character names.');
 }

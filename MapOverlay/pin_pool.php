@@ -53,7 +53,7 @@ function OverlayPinData(array $renderPoints, array $typeKeys): array
         $pins['sight'][] = in_array('SaveStats.Type.viewfinder', $tags, true) && $tagNumber('SaveStats.Puzzle.') > 0 ? 1 : 0;
         $pins['source'][] = match (true) {
             in_array('SaveStats.Source.static', $tags, true) => 0, in_array('SaveStats.Source.hub', $tags, true) => 1,
-            in_array('SaveStats.Source.spawn', $tags, true) => 2, default => 3,
+            in_array('SaveStats.Source.spawn', $tags, true) => 2, in_array('SaveStats.Source.cluster', $tags, true) => 4, default => 3,
         };
         $pins['icon'][] = OverlayPinIconNumber($point->iconAsset);
         $pins['label'][] = $point->label;
@@ -178,9 +178,10 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
     $arrayField('Int', 'SSOverlayPinOwners', []);
     $arrayField('Object', 'SSOverlayPinSlots', [], $native['MarkerEmitter']);
     $arrayField('Object', 'SSOverlayPinIcons', array_values($icons), $native['Texture2D']);
-    // Type names by icon number, for a random-spot site's label once its puzzle is known.
+    // Type names by icon number, for a random-spot site's label once its puzzle is known. A
+    // cluster's reads as the game names its landmark ("Ascension Cluster").
     $names = [];
-    foreach (GetOverlayTypes() as $info) { $names[OverlayPinIconNumber($info['iconAsset'])] = $info['name'] . ' - Daily'; }
+    foreach (GetOverlayTypes() as $info) { $names[OverlayPinIconNumber($info['iconAsset'])] = $info['name'] . (($info['cluster'] ?? false) ? ' Cluster' : ' - Daily'); }
     ksort($names);
     $arrayField('Str', 'SSOverlayPinIconNames', array_values($names));
     $arrayField('Object', 'SSOverlayPinHosts', [], $native['Actor']);
@@ -381,7 +382,9 @@ function AddOverlayPinPool(object $asset, object $class, object $default, int $o
         $return($call('Not_PreBool', [$radar('SSRadarIsSolved', [$l('Puzzle')], $fn)])),
         ['label' => 'Baked'],
         $get('Source', 'Source'),
-        // Random-spot sites show only while the random-spot switch is on.
+        // Random-spot sites show only while daily puzzles are on; a cluster's spots have no switch.
+        $unless($call('EqualEqual_IntInt', [$l('Source'), $int(4)]), 'NotCluster'), $jump('Kind'),
+        ['label' => 'NotCluster'],
         $unless($call('Less_IntInt', [$l('Source'), $int(3)]), 'Hidden'),
         $unless($call('EqualEqual_IntInt', [$l('Source'), $int(2)]), 'Kind'),
         $unless($s('SSOverlaySource_spawn'), 'Hidden'),

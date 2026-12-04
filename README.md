@@ -49,6 +49,9 @@ more helpers are on the way.
   fixed spot, others, like Logic Grids, on a different spot each time. With
   **Show daily puzzles** on they're pinned where one is out right now, in teal
   so you can tell them from the gold puzzles that never move.
+- 🧩 **Cluster puzzles.** Ascension, Underclued, Congruence, Myopia and Lost
+  Grids each have a row under **Clusters**, with violet pins on the grids the
+  game has put on that cluster's spots since you started it.
 - ⭐ **Hidden Pentad helper.** Start a Pentad and the compass shows just its
   remaining relics.
 - 📷 **Sightseer helper.** Sightseer pins mark the photo to pick up. Hold a
@@ -209,6 +212,14 @@ The map legend in the lower right has three tabs: **Legend** (the game's own),
   appear a few seconds after the compass finds them. The Skydrops and Armillary
   Rings the game scatters as you play are pinned the same way, where they are
   right now. Switch it off to see and count only the puzzles that never move.
+- **Clusters** is a category like the others, listed in the zones that have
+  one: Ascension and Underclued in Lucent Waters, Congruence in Autumn Falls,
+  Myopia in Serene Deluge and Lost Grids in Verdant Glen. The game deals new
+  grids onto a cluster's spots each time it starts, not on the daily timer,
+  so these have no switch: tick a cluster and its unsolved grids are pinned
+  in violet, named like "Ascension Cluster" on hover. A row's count is the
+  unsolved grids out right now, not what's left of the cluster's whole pool;
+  restart the game for the next ones.
 
 **Compass** holds **Show puzzle compass**, the range (50 to 400 m) and size
 choices, and the compass keys.
