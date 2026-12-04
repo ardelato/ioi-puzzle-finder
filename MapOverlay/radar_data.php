@@ -321,7 +321,7 @@ function RadarIndexBounds(array $index, array $player, float $reachCm): ?array
  * Reference implementation of the compass's search, which the cooked Blueprint follows step
  * for step. It goes outward from the player's cell one ring of cells at a time, through every
  * selected type in each ring, so the nearest points are found first, and it stops as soon as
- * the nearest $limit are certain: no cell left to search can hold a nearer one.
+ * the nearest $limit are certain: every one is nearer than any cell left to search.
  *
  * $wideType names a type whose points may stand up to $wideReachCm from the cell they are
  * filed in (a daily Sightseer's photo): it takes no part in the rings and is searched whole
@@ -460,7 +460,8 @@ function StepRadarQuery(array $index, array &$state, int $budget = 128): bool
         if ($state['ring'] <= $state['maxRing']) {
             if (count($state['results']) < $state['limit']) { continue; }
             $certain = ($state['ring'] - 1) * $index['cellSizeCm'] + $state['edge'];
-            if ($state['results'][$state['limit'] - 1]['distanceSquared'] > $certain * $certain) { continue; }
+            // Strictly nearer: a point of the next ring can stand exactly on the line between them.
+            if ($state['results'][$state['limit'] - 1]['distanceSquared'] >= $certain * $certain) { continue; }
             $state['stoppedEarly'] = true;
         }
         // After the rings, the wide type if selected: every row of its wider bounds, whole.

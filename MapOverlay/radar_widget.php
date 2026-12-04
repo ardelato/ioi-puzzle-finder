@@ -981,7 +981,10 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $set($prefix . 'MinCol', $math('Max', $floorCell($math('Subtract_FloatFloat', $state('SSRadarPlayerX'), $reach()), $index['originCellX']), $i(0))),
         $set($prefix . 'MaxCol', $math('Min', $floorCell($math('Add_FloatFloat', $state('SSRadarPlayerX'), $reach()), $index['originCellX']), $i($index['width'] - 1))),
         $set($prefix . 'MinRow', $math('Max', $floorCell($math('Subtract_FloatFloat', $state('SSRadarPlayerY'), $reach()), $index['originCellY']), $i(0))),
-        $set($prefix . 'MaxRow', $math('Min', $floorCell($math('Add_FloatFloat', $state('SSRadarPlayerY'), $reach()), $index['originCellY']), $i($index['height'] - 1)))];
+        $set($prefix . 'MaxRow', $math('Min', $floorCell($math('Add_FloatFloat', $state('SSRadarPlayerY'), $reach()), $index['originCellY']), $i($index['height'] - 1))),
+        // No column in reach means no cell in reach: leave no row either.
+        $unless($math('Greater_IntInt', $state($prefix . 'MinCol'), $state($prefix . 'MaxCol')), $prefix . 'Cols'),
+        $set($prefix . 'MinRow', $i(0)), $set($prefix . 'MaxRow', $i(-1)), ['label' => $prefix . 'Cols']];
     // How far the player stands inside their cell along one axis, from its low side.
     $inCell = static fn(string $axis, int $origin): object => $math('Subtract_FloatFloat', $state('SSRadarPlayer' . $axis),
         $math('Multiply_FloatFloat', $math('Conv_IntToFloat', $math('Add_IntInt', $state('SSRadarScanCell' . $axis), $i($origin))), $f($cellCm)));
@@ -1090,14 +1093,14 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         $set('SSRadarPassMinCol', $math('Max', $ringCol(-1), $state('SSRadarMinCol'))), $set('SSRadarPassMaxCol', $math('Min', $ringCol(1), $state('SSRadarMaxCol'))),
         ['label' => 'Rows'], $set('SSRadarSide', $i(-1)),
         $unless($math('LessEqual_IntInt', $state('SSRadarRow'), $state('SSRadarLastRow')), 'NextType'), $jump('Loop'),
-        // The ring is done: every point not yet seen is at least the ring's width past the
+        // The ring is done: every point not yet seen is at least the rings' width past the
         // player's cell away. Once the 24 nearest so far are all nearer than that, they are final.
         ['label' => 'RingDone'], $set('SSRadarRing', $math('Add_IntInt', $state('SSRadarRing'), $i(1))), $set('SSRadarScanType', $i(-1)),
         $unless($math('LessEqual_IntInt', $state('SSRadarRing'), $state('SSRadarMaxRing')), 'Sightseers'),
         $unless($math('GreaterEqual_IntInt', $array('Array_Length', $state('SSRadarBestIndices')), $i(24)), 'Loop'),
         $array('Array_Get', $state('SSRadarBestDistances'), $i(23), $l('ExistingDistance')),
         $let('Distance', $math('Add_FloatFloat', $state('SSRadarEdgeCm'), $math('Multiply_FloatFloat', $math('Conv_IntToFloat', $math('Subtract_IntInt', $state('SSRadarRing'), $i(1))), $f($cellCm)))),
-        $unless($math('LessEqual_FloatFloat', $l('ExistingDistance'), $math('Multiply_FloatFloat', $l('Distance'), $l('Distance'))), 'Loop'),
+        $unless($math('Less_FloatFloat', $l('ExistingDistance'), $math('Multiply_FloatFloat', $l('Distance'), $l('Distance'))), 'Loop'),
         // After the rings, Sightseers if ticked: every row of their wider bounds, whole.
         ['label' => 'Sightseers'],
         ...($viewType === false ? [] : [

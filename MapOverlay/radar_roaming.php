@@ -42,11 +42,12 @@ function RadarRoamingKinds(array $index): array
 function RadarRoamingZoneGrid(array $index): array
 {
     $cell = RADAR_ROAM_ZONE_CELL_CM;
-    $scale = intdiv((int)$index['cellSizeCm'], $cell);
-    $width = $index['width'] * $scale;
-    $height = $index['height'] * $scale;
-    $originX = $index['originCellX'] * $scale;
-    $originY = $index['originCellY'] * $scale;
+    // The index's cells need not be a whole number of these: cover its whole extent.
+    $scale = $index['cellSizeCm'] / $cell;
+    $originX = (int)floor($index['originCellX'] * $scale);
+    $originY = (int)floor($index['originCellY'] * $scale);
+    $width = (int)ceil(($index['originCellX'] + $index['width']) * $scale) - $originX;
+    $height = (int)ceil(($index['originCellY'] + $index['height']) * $scale) - $originY;
     $votes = [];
     foreach ($index['positions'] as $point => $position) {
         $zone = $index['zones'][$point] ?? 0;
