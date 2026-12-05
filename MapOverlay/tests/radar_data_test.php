@@ -166,6 +166,91 @@ foreach ([[-15000, -15000], [-1, 0], [0, 0], [19999, 20000], [21000, -5000]] as 
     RadarCheck(array_column($query['results'], 'pointId') === array_column(array_slice($expected, 0, 24), 'id'), 'Spatial nearest query differs from independent full scan.');
     RadarCheck($query['processed'] < 1500, 'Distant points must not be visited by a local query.');
 }
+// Several types at once: the search goes ring by ring outward and must still return exactly the
+// nearest pins, whatever the range, wherever the player stands in or outside the grid.
+$brute = static function (array $index, array $types, float $px, float $py, float $range, int $limit = 24): array {
+    $found = [];
+    $cells = $index['width'] * $index['height'];
+    foreach ($types as $key) {
+        $type = array_search($key, $index['typeKeys'], true);
+        for ($i = $index['offsets'][$type * $cells]; $i < $index['offsets'][($type + 1) * $cells]; $i++) { $found[] = $i; }
+    }
+    $rows = [];
+    foreach ($found as $i) {
+        $d = ($index['positions'][$i]['x'] - $px) ** 2 + ($index['positions'][$i]['y'] - $py) ** 2;
+        if ($d <= $range * $range) { $rows[] = ['i' => $i, 'd' => $d, 'rank' => $index['pointRanks'][$i]]; }
+    }
+    usort($rows, static fn(array $a, array $b): int => ($a['d'] <=> $b['d']) ?: ($a['rank'] <=> $b['rank']));
+    return array_column(array_slice($rows, 0, $limit), 'i');
+};
+$mixed = [];
+for ($i = 0; $i < 4000; $i++) {
+    $mixed[] = RadarTestPoint(sprintf('mixed-%04d', $i), (($i * 7919) % 90001) - 45000, (($i * 104729) % 70001) - 35000, 0, ['hiddenCube', 'matchbox', 'logicGrid'][$i % 3]);
+}
+$mixedIndex = BuildRadarIndex($mixed, $catalog);
+RadarCheck($mixedIndex['cellSizeCm'] === (float)RADAR_CELL_CM && $mixedIndex['width'] === 10 && $mixedIndex['height'] === 8, 'The index must use the compass cell size by default.');
+$earlyStops = 0;
+foreach ([5000, 10000, 20000, 40000] as $range) {
+    foreach ([[0, 0], [-44990, -34990], [9999, 10000], [10000, 9999], [44999, 34999], [-60000, 0], [0, 80000], [90000, 90000], [-12345, 6789], [300000, 0]] as [$px, $py]) {
+        foreach ([['hiddenCube'], ['matchbox', 'logicGrid'], ['hiddenCube', 'matchbox', 'logicGrid']] as $types) {
+            $query = BeginRadarQuery($mixedIndex, ['x' => $px, 'y' => $py, 'z' => 0], $types, false, $range);
+            $steps = 0;
+            while (!StepRadarQuery($mixedIndex, $query, 128)) { RadarCheck(++$steps < 1000, 'A search must end.'); }
+            RadarCheck(array_column($query['results'], 'index') === $brute($mixedIndex, $types, $px, $py, $range), "Ring search differs from a full search at $px,$py range $range.");
+            $earlyStops += $query['stoppedEarly'] ? 1 : 0;
+            if ($query['stoppedEarly']) {
+                // The same search with room for every pin can never stop early.
+                $full = BeginRadarQuery($mixedIndex, ['x' => $px, 'y' => $py, 'z' => 0], $types, false, $range, 100000);
+                while (!StepRadarQuery($mixedIndex, $full, 128)) { /* To the end. */ }
+                RadarCheck(!$full['stoppedEarly'] && $query['processed'] < $full['processed'], 'An early stop must save steps.');
+            }
+        }
+    }
+}
+RadarCheck($earlyStops > 20, 'With pins all around, the search must stop before the outer rings.');
+// The nearest pins come first: after the player's own cell and the ring around it, every pin
+// within the distance to that ring's edge is already in.
+$query = BeginRadarQuery($mixedIndex, $origin, ['hiddenCube', 'matchbox', 'logicGrid'], false, 40000, 4000);
+while ($query['rings'] < 2 && !StepRadarQuery($mixedIndex, $query, 1)) { /* Two rings. */ }
+$near = $brute($mixedIndex, ['hiddenCube', 'matchbox', 'logicGrid'], 0, 0, 9999, 100000);
+RadarCheck($query['rings'] === 2 && count($near) > 100 && array_diff($near, array_column($query['results'], 'index')) === [], 'Two rings in, every pin within one cell of the player must be found.');
+// A pin of the next ring can stand exactly as far as the stop bound, on the line between two
+// cells: the search may not stop while the 24th is only as near as that.
+$tie = [];
+for ($i = 0; $i < 23; $i++) { $tie[] = RadarTestPoint(sprintf('m-near-%02d', $i), 5000 + $i, 5000); }
+$tie[] = RadarTestPoint('z-west', -10000, 5000);
+$tie[] = RadarTestPoint('a-east', 20000, 5000);
+$tieIndex = BuildRadarIndex($tie, $catalog);
+$tieResult = array_column(QueryRadarIndex($tieIndex, ['x' => 5000, 'y' => 5000, 'z' => 0], 'hiddenCube', false, 40000), 'pointId');
+RadarCheck(count($tieResult) === 24 && $tieResult[23] === 'a-east', 'Two pins equally far in different rings must keep their tie order.');
+RadarCheck($query['processed'] < 1500, 'The first two rings must not cost a search of the whole range.');
+// A type whose points may stand away from the cell they are filed in is searched whole, and
+// does not let the search stop early past it.
+$wideCatalog = ['hiddenCube' => [], 'viewfinder' => []];
+$widePoints = [];
+for ($i = 0; $i < 600; $i++) { $widePoints[] = RadarTestPoint(sprintf('cube-%03d', $i), ($i % 30 - 15) * 700, (intdiv($i, 30) - 10) * 700); }
+$widePoints[] = RadarTestPoint('sight-far-cell', 26000, 0, 0, 'viewfinder');
+$widePoints[] = RadarTestPoint('sight-out', 90000, 0, 0, 'viewfinder');
+$wideIndex = BuildRadarIndex($widePoints, $wideCatalog);
+$sight = array_search('sight-far-cell', $wideIndex['pointIds'], true);
+// Its photo turns out to stand next to the player, two cells from where the point is filed.
+$wideIndex['positions'][$sight] = ['x' => 5100.0, 'y' => 5000.0, 'z' => 0.0];
+$middle = ['x' => 5000, 'y' => 5000, 'z' => 0];
+$query = BeginRadarQuery($wideIndex, $middle, ['hiddenCube', 'viewfinder'], false, 20000, 24, null, 'viewfinder');
+while (!StepRadarQuery($wideIndex, $query)) { /* To the end. */ }
+RadarCheck($query['stoppedEarly'] && in_array($sight, array_column($query['results'], 'index'), true), 'A moved Sightseer near the player must be found although the search stops early.');
+$query = BeginRadarQuery($wideIndex, $middle, ['hiddenCube', 'viewfinder'], false, 20000, 24);
+while (!StepRadarQuery($wideIndex, $query)) { /* To the end. */ }
+RadarCheck(!in_array($sight, array_column($query['results'], 'index'), true), 'The wide search is what finds a moved point; this check needs it to matter.');
+// Points outside the grid (roaming) are searched last, also after an early stop.
+$roamer = count($wideIndex['positions']);
+$wideIndex['positions'][] = ['x' => 5050.0, 'y' => 5000.0, 'z' => 0.0]; $wideIndex['pointRanks'][] = 100000; $wideIndex['pointIds'][] = 'roamer'; $wideIndex['isSpawn'][] = 0;
+$query = BeginRadarQuery($wideIndex, $middle, ['hiddenCube'], false, 20000, 24, null, null, RADAR_WIDE_REACH_CM, [[$roamer, 0], [$roamer, 1]]);
+while (!StepRadarQuery($wideIndex, $query)) { /* To the end. */ }
+RadarCheck($query['stoppedEarly'] && $query['results'][0]['index'] === $roamer, 'A roaming point must be searched after an early stop.');
+$query = BeginRadarQuery($wideIndex, $middle, ['viewfinder'], false, 20000, 24, null, 'viewfinder', RADAR_WIDE_REACH_CM, [[$roamer, 0]]);
+while (!StepRadarQuery($wideIndex, $query)) { /* To the end. */ }
+RadarCheck(!in_array($roamer, array_column($query['results'], 'index'), true), 'A roaming point shows only while its own type is selected.');
 $empty = BuildRadarIndex([], $catalog);
 RadarCheck(QueryRadarIndex($empty, $origin, 'hiddenCube') === [], 'Empty snapshots must yield no pins.');
 foreach ([null, 0, -1, 42.0, '42', 2147483648] as $badPid) {
@@ -232,5 +317,10 @@ RadarCheck($grid['zones'][0] === 2, 'A cell takes the zone most of its points ha
 RadarCheck($grid['zones'][1] === 2, 'An empty cell takes the zone of the nearest cells that have points.');
 RadarCheck($grid['zones'][4 * 10 + 9] === 5 && $grid['zones'][4 * 10 + 8] === 5, 'A far corner keeps its own zone.');
 RadarCheck($grid['zones'][5] === 5, 'A point without a zone does not vote: its cell takes its neighbours\' zone.');
+// The compass's own cells are not a whole number of zone cells: the grid must still cover the index.
+$oddGrid = RadarRoamingZoneGrid(['cellSizeCm' => 10000, 'originCellX' => -3, 'originCellY' => 1, 'width' => 5, 'height' => 2, 'typeKeys' => ['rosary'],
+    'positions' => [['x' => -29900, 'y' => 10100, 'z' => 0], ['x' => 19900, 'y' => 29900, 'z' => 0]], 'zones' => [4, 6]]);
+RadarCheck($oddGrid['originX'] === -8 && $oddGrid['originY'] === 2 && $oddGrid['width'] === 13 && $oddGrid['height'] === 6, 'The zone grid must cover an index whose cells it does not divide.');
+RadarCheck($oddGrid['zones'][0] === 4 && $oddGrid['zones'][5 * 13 + 12] === 6, 'Points at both far corners of the index must fall inside the zone grid.');
 RadarCheck(array_column(RadarRoamingKinds($zoned), 'key') === ['rosary'] && RadarRoamingKinds($zoned)[0]['type'] === 1, 'Only the roaming types this radar indexes are walked.');
 echo "Radar spatial index, budget, range, site, live-site, nearest, projection and roaming zone checks passed.\n";

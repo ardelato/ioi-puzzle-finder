@@ -25,7 +25,7 @@ function RadarPosition(array|object $position): array
  * Flat arrays are intentional: cooked Blueprint can read them with Array_Get.
  * CellOffsets has one sentinel, so a complete row segment needs just two reads.
  */
-function BuildRadarIndex(array $renderPoints, ?array $catalog = null, float $cellSizeCm = 20000, array $randomSpotHub = []): array
+function BuildRadarIndex(array $renderPoints, ?array $catalog = null, float $cellSizeCm = RADAR_CELL_CM, array $randomSpotHub = []): array
 {
     if (!is_finite($cellSizeCm) || $cellSizeCm <= 0) {
         throw new InvalidArgumentException('Radar cell size must be positive and finite.');
@@ -191,6 +191,17 @@ function BuildRadarIndex(array $renderPoints, ?array $catalog = null, float $cel
         'siteNumbers' => $siteNumbers] + BuildRadarLiveSites($points, $typeKeys, $randomSpotHub);
 }
 
+// The compass searches outward from the player a ring of cells at a time, so a cell is a good
+// deal smaller than the widest range (400 m).
+const RADAR_CELL_CM = 10000;
+// The most steps one call of the search takes (a point visited, or a row segment looked up).
+// The compass calls it every 0.1 s. Timed in game on 2026-12-04 with every type ticked in a
+// dense part of Lucent Waters (i9-12900KF): 43,000 steps took 61 ms, about 1.4 microseconds a
+// step, and the longest call of 2,048 steps took 4 ms. So 512 steps cost about 1 ms there.
+const RADAR_SCAN_STEPS = 512;
+// A daily Sightseer is filed in the grid by the spot it is solved from; its photo, where its pin
+// goes once the game shows it, stands up to this far away.
+const RADAR_WIDE_REACH_CM = 20000;
 const RADAR_SPAWN_DAILY = 1;
 const RADAR_SPAWN_CLUSTER = 2;
 const RADAR_SITE_CELL_CM = 1000;
@@ -294,86 +305,184 @@ function RadarMatchLiveSites(array $index, array $actors): array
     return $occupants;
 }
 
-/** A horizontal range of one cell width touches at most three contiguous rows. */
-function RadarIndexRanges(array $index, array|object $player, string $selectedType, float $rangeCm = 20000): array
+/** Grid columns and rows a horizontal reach around the player touches; null when none. */
+function RadarIndexBounds(array $index, array $player, float $reachCm): ?array
 {
-    $player = RadarPosition($player);
-    if (!is_finite($rangeCm) || $rangeCm <= 0) { throw new InvalidArgumentException('Radar range must be positive and finite.'); }
-    $type = array_search($selectedType, $index['typeKeys'], true);
-    if ($type === false) { return []; }
     $width = $index['width'];
     $height = $index['height'];
     $cellSize = $index['cellSizeCm'];
     // Clamp before converting to int: a distant valid float32 player position
     // must return no cells, rather than overflow/wrap into a selected type.
-    $rawMinX = floor(($player['x'] - $rangeCm) / $cellSize) - $index['originCellX'];
-    $rawMaxX = floor(($player['x'] + $rangeCm) / $cellSize) - $index['originCellX'];
-    $rawMinY = floor(($player['y'] - $rangeCm) / $cellSize) - $index['originCellY'];
-    $rawMaxY = floor(($player['y'] + $rangeCm) / $cellSize) - $index['originCellY'];
-    if ($rawMinX > $width - 1 || $rawMaxX < 0 || $rawMinY > $height - 1 || $rawMaxY < 0) { return []; }
-    $minX = (int)max(0, $rawMinX);
-    $maxX = (int)min($width - 1, $rawMaxX);
-    $minY = (int)max(0, $rawMinY);
-    $maxY = (int)min($height - 1, $rawMaxY);
-    if ($minX > $maxX || $minY > $maxY) { return []; }
-    $typeBase = $type * $width * $height;
-    $ranges = [];
-    for ($y = $minY; $y <= $maxY; $y++) {
-        $first = $typeBase + $y * $width + $minX;
-        $last = $typeBase + $y * $width + $maxX + 1;
-        $start = $index['offsets'][$first];
-        $end = $index['offsets'][$last];
-        if ($start < $end) { $ranges[] = ['start' => $start, 'end' => $end]; }
-    }
-    return $ranges;
-}
-
-function BeginRadarQuery(array $index, array|object $player, string $selectedType, bool $includeSites = false, float $rangeCm = 20000, int $limit = 24, ?array $siteOccupants = null): array
-{
-    if ($limit < 1) { throw new InvalidArgumentException('Radar pin limit must be positive.'); }
-    $player = RadarPosition($player);
-    $ranges = RadarIndexRanges($index, $player, $selectedType, $rangeCm);
-    return ['player' => $player, 'ranges' => $ranges, 'rangeCursor' => 0,
-        'positionCursor' => $ranges[0]['start'] ?? 0, 'includeSites' => $includeSites, 'siteOccupants' => $siteOccupants,
-        'type' => array_search($selectedType, $index['typeKeys'], true),
-        'rangeSquared' => $rangeCm * $rangeCm, 'limit' => $limit, 'processed' => 0,
-        'results' => [], 'done' => $ranges === []];
+    $rawMinX = floor(($player['x'] - $reachCm) / $cellSize) - $index['originCellX'];
+    $rawMaxX = floor(($player['x'] + $reachCm) / $cellSize) - $index['originCellX'];
+    $rawMinY = floor(($player['y'] - $reachCm) / $cellSize) - $index['originCellY'];
+    $rawMaxY = floor(($player['y'] + $reachCm) / $cellSize) - $index['originCellY'];
+    if ($rawMinX > $width - 1 || $rawMaxX < 0 || $rawMinY > $height - 1 || $rawMaxY < 0) { return null; }
+    return ['minCol' => (int)max(0, $rawMinX), 'maxCol' => (int)min($width - 1, $rawMaxX),
+        'minRow' => (int)max(0, $rawMinY), 'maxRow' => (int)min($height - 1, $rawMaxY)];
 }
 
 /**
- * Each call visits at most budget entries, including skipped possible sites.
- * Consumers discard the state and start a new query after selection changes.
+ * Reference implementation of the compass's search, which the cooked Blueprint follows step
+ * for step. It goes outward from the player's cell one ring of cells at a time, through every
+ * selected type in each ring, so the nearest points are found first, and it stops as soon as
+ * the nearest $limit are certain: every one is nearer than any cell left to search.
+ *
+ * $wideType names a type whose points may stand up to $wideReachCm from the cell they are
+ * filed in (a daily Sightseer's photo): it takes no part in the rings and is searched whole
+ * after them, over wider bounds. $roaming lists points outside the grid as [point, type index]
+ * pairs; they are searched last.
  */
-function StepRadarQuery(array $index, array &$state, int $budget = 128): bool
+function BeginRadarQuery(array $index, array|object $player, string|array $selectedTypes, bool $includeSites = false, float $rangeCm = 20000, int $limit = 24,
+    ?array $siteOccupants = null, ?string $wideType = null, float $wideReachCm = RADAR_WIDE_REACH_CM, array $roaming = []): array
+{
+    if ($limit < 1) { throw new InvalidArgumentException('Radar pin limit must be positive.'); }
+    if (!is_finite($rangeCm) || $rangeCm <= 0) { throw new InvalidArgumentException('Radar range must be positive and finite.'); }
+    $player = RadarPosition($player);
+    $types = [];
+    foreach ((array)$selectedTypes as $key) {
+        $type = array_search($key, $index['typeKeys'], true);
+        if ($type !== false) { $types[$type] = true; }
+    }
+    ksort($types, SORT_NUMERIC);
+    $wide = $wideType === null ? false : array_search($wideType, $index['typeKeys'], true);
+    $cellSize = $index['cellSizeCm'];
+    $bounds = RadarIndexBounds($index, $player, $rangeCm);
+    $rawCellX = floor($player['x'] / $cellSize) - $index['originCellX'];
+    $rawCellY = floor($player['y'] / $cellSize) - $index['originCellY'];
+    // Without cells in reach one empty ring runs before the wide type's own search.
+    $cellX = $cellY = $maxRing = 0;
+    $edge = 0.0;
+    if ($bounds !== null) {
+        $cellX = (int)$rawCellX;
+        $cellY = (int)$rawCellY;
+        $maxRing = max(0, $cellX - $bounds['minCol'], $bounds['maxCol'] - $cellX, $cellY - $bounds['minRow'], $bounds['maxRow'] - $cellY);
+        // How far the player stands from the nearest side of their own cell.
+        $inX = $player['x'] - ($cellX + $index['originCellX']) * $cellSize;
+        $inY = $player['y'] - ($cellY + $index['originCellY']) * $cellSize;
+        $edge = min($inX, $cellSize - $inX, $inY, $cellSize - $inY);
+    }
+    return ['player' => $player, 'types' => array_keys($types), 'wideType' => $wide,
+        'bounds' => $bounds ?? ['minCol' => 0, 'maxCol' => -1, 'minRow' => 0, 'maxRow' => -1],
+        'wideBounds' => ($wide === false ? null : RadarIndexBounds($index, $player, $rangeCm + $wideReachCm)) ?? ['minCol' => 0, 'maxCol' => -1, 'minRow' => 0, 'maxRow' => -1],
+        'cellX' => $cellX, 'cellY' => $cellY, 'edge' => $edge, 'ring' => 0, 'maxRing' => $maxRing,
+        'type' => -1, 'row' => 0, 'lastRow' => -1, 'side' => -1, 'wide' => false, 'passMinCol' => 0, 'passMaxCol' => -1,
+        'cursor' => 0, 'end' => 0, 'roaming' => array_values($roaming), 'roamingCursor' => -1,
+        'includeSites' => $includeSites, 'siteOccupants' => $siteOccupants,
+        'rangeSquared' => $rangeCm * $rangeCm, 'limit' => $limit, 'processed' => 0, 'rings' => 0, 'stoppedEarly' => false,
+        'results' => [], 'done' => false];
+}
+
+/** One point of the search: keep it if it shows and is among the nearest so far. */
+function VisitRadarPoint(array $index, array &$state, int $i, int $type): void
+{
+    $point = $index['positions'][$i];
+    $dx = $point['x'] - $state['player']['x'];
+    $dy = $point['y'] - $state['player']['y'];
+    $distanceSquared = $dx * $dx + $dy * $dy;
+    if ($distanceSquared > $state['rangeSquared']) { return; }
+    // With live occupants supplied, a site shows only while a puzzle of the point's type stands on it.
+    if ($index['isSpawn'][$i] && !($state['includeSites'] && ($state['siteOccupants'] === null
+        || (($state['siteOccupants'][$index['siteNumbers'][$i] ?? 0][1] ?? -1) === $type)))) { return; }
+    $rank = $index['pointRanks'][$i];
+    $insert = 0;
+    for ($count = count($state['results']); $insert < $count; $insert++) {
+        $existing = $state['results'][$insert];
+        if ($existing['distanceSquared'] < $distanceSquared) { continue; }
+        if ($existing['distanceSquared'] > $distanceSquared) { break; }
+        // A possible site expanded into several selected types is one place: keep its first entry only.
+        if ($existing['pointRank'] === $rank) { return; }
+        if ($existing['pointRank'] > $rank) { break; }
+    }
+    if ($insert >= $state['limit']) { return; }
+    array_splice($state['results'], $insert, 0, [['index' => $i, 'pointId' => $index['pointIds'][$i], 'pointRank' => $rank,
+        'position' => $point, 'isSpawn' => (bool)$index['isSpawn'][$i], 'distanceSquared' => $distanceSquared]]);
+    if (count($state['results']) > $state['limit']) { array_pop($state['results']); }
+}
+
+/**
+ * Each call takes at most budget steps: a point visited, kept or not, or a row segment looked
+ * up. Consumers discard the state and start a new query after selection changes.
+ */
+function StepRadarQuery(array $index, array &$state, int $budget = RADAR_SCAN_STEPS): bool
 {
     if ($budget < 1) { throw new InvalidArgumentException('Radar query budget must be positive.'); }
-    if ($state['done']) { return true; }
-    for ($visited = 0; $visited < $budget; $visited++) {
-        $i = $state['positionCursor']++;
-        $state['processed']++;
-        $point = $index['positions'][$i];
-        $dx = $point['x'] - $state['player']['x'];
-        $dy = $point['y'] - $state['player']['y'];
-        $distanceSquared = $dx * $dx + $dy * $dy;
-        // With live occupants supplied, a site shows only while a puzzle of the queried type stands on it.
-        $siteVisible = !$index['isSpawn'][$i] || ($state['includeSites'] && ($state['siteOccupants'] === null
-            || (($state['siteOccupants'][$index['siteNumbers'][$i] ?? 0][1] ?? -1) === $state['type'])));
-        if ($siteVisible && $distanceSquared <= $state['rangeSquared']) {
-            $state['results'][] = ['index' => $i, 'pointId' => $index['pointIds'][$i], 'pointRank' => $index['pointRanks'][$i],
-                'position' => $point, 'isSpawn' => (bool)$index['isSpawn'][$i], 'distanceSquared' => $distanceSquared];
-            usort($state['results'], static fn(array $a, array $b): int => ($a['distanceSquared'] <=> $b['distanceSquared']) ?: ($a['pointRank'] <=> $b['pointRank']));
-            if (count($state['results']) > $state['limit']) { array_pop($state['results']); }
+    $cells = $index['width'] * $index['height'];
+    for ($steps = 0; !$state['done'] && $steps < $budget;) {
+        if ($state['roamingCursor'] >= 0) {
+            if ($state['roamingCursor'] >= count($state['roaming'])) { $state['done'] = true; break; }
+            [$point, $type] = $state['roaming'][$state['roamingCursor']++];
+            $steps++; $state['processed']++;
+            if (in_array($type, $state['types'], true)) { VisitRadarPoint($index, $state, $point, $type); }
+            continue;
         }
-        if ($state['positionCursor'] >= $state['ranges'][$state['rangeCursor']]['end']) {
-            $state['rangeCursor']++;
-            if ($state['rangeCursor'] >= count($state['ranges'])) { $state['done'] = true; break; }
-            $state['positionCursor'] = $state['ranges'][$state['rangeCursor']]['start'];
+        if ($state['cursor'] < $state['end']) {
+            $steps++; $state['processed']++;
+            VisitRadarPoint($index, $state, $state['cursor']++, $state['type']);
+            continue;
         }
+        // The segment has run out: the next one of this row, the next row, type or ring.
+        $steps++; $state['processed']++;
+        if ($state['type'] >= 0) {
+            $state['side']++;
+            $fullRow = $state['wide'] || $state['row'] === $state['cellY'] - $state['ring'] || $state['row'] === $state['cellY'] + $state['ring'];
+            if ($fullRow ? $state['side'] === 0 : $state['side'] < 2) {
+                // The ring's top and bottom rows are whole; between them it is one cell at each end.
+                if ($fullRow) { $from = $state['passMinCol']; $to = $state['passMaxCol']; }
+                else {
+                    $from = $to = $state['cellX'] + ($state['side'] === 0 ? -$state['ring'] : $state['ring']);
+                    if ($from < $state['bounds']['minCol'] || $from > $state['bounds']['maxCol']) { continue; }
+                }
+                if ($from > $to) { continue; }
+                $cell = $state['type'] * $cells + $state['row'] * $index['width'] + $from;
+                $state['cursor'] = $index['offsets'][$cell];
+                $state['end'] = $index['offsets'][$cell + $to - $from + 1];
+                continue;
+            }
+            $state['row']++;
+            $state['side'] = -1;
+            if ($state['row'] <= $state['lastRow']) { continue; }
+            // After the wide type's own search, the roaming points.
+            if ($state['wide']) { $state['wide'] = false; $state['roamingCursor'] = 0; continue; }
+        }
+        // The next selected type with rows in this ring; the wide type takes no part in the rings.
+        while (true) {
+            $next = null;
+            foreach ($state['types'] as $type) { if ($type > $state['type'] && $type !== $state['wideType']) { $next = $type; break; } }
+            if ($next === null) { break; }
+            $state['type'] = $next;
+            $state['row'] = max($state['cellY'] - $state['ring'], $state['bounds']['minRow']);
+            $state['lastRow'] = min($state['cellY'] + $state['ring'], $state['bounds']['maxRow']);
+            $state['passMinCol'] = max($state['cellX'] - $state['ring'], $state['bounds']['minCol']);
+            $state['passMaxCol'] = min($state['cellX'] + $state['ring'], $state['bounds']['maxCol']);
+            $state['side'] = -1;
+            if ($state['row'] <= $state['lastRow']) { continue 2; }
+        }
+        // The ring is done. Every point not yet seen is at least this far away.
+        $state['rings']++;
+        $state['ring']++;
+        $state['type'] = -1;
+        if ($state['ring'] <= $state['maxRing']) {
+            if (count($state['results']) < $state['limit']) { continue; }
+            $certain = ($state['ring'] - 1) * $index['cellSizeCm'] + $state['edge'];
+            // Strictly nearer: a point of the next ring can stand exactly on the line between them.
+            if ($state['results'][$state['limit'] - 1]['distanceSquared'] >= $certain * $certain) { continue; }
+            $state['stoppedEarly'] = true;
+        }
+        // After the rings, the wide type if selected: every row of its wider bounds, whole.
+        if ($state['wideType'] !== false && in_array($state['wideType'], $state['types'], true)) {
+            $state['type'] = $state['wideType'];
+            $state['row'] = $state['wideBounds']['minRow']; $state['lastRow'] = $state['wideBounds']['maxRow'];
+            $state['passMinCol'] = $state['wideBounds']['minCol']; $state['passMaxCol'] = $state['wideBounds']['maxCol'];
+            $state['side'] = -1;
+            if ($state['row'] <= $state['lastRow']) { $state['wide'] = true; continue; }
+        }
+        $state['roamingCursor'] = 0;
     }
     return $state['done'];
 }
 
-function QueryRadarIndex(array $index, array|object $player, string $selectedType, bool $includeSites = false, float $rangeCm = 20000, int $limit = 24, ?array $siteOccupants = null): array
+function QueryRadarIndex(array $index, array|object $player, string|array $selectedType, bool $includeSites = false, float $rangeCm = 20000, int $limit = 24, ?array $siteOccupants = null): array
 {
     $state = BeginRadarQuery($index, $player, $selectedType, $includeSites, $rangeCm, $limit, $siteOccupants);
     while (!StepRadarQuery($index, $state)) { /* Reference implementation of budgeted runtime updates. */ }
@@ -424,7 +533,7 @@ function RadarDataMain(array $argv): int
     if (($manifest['schemaVersion'] ?? null) !== 1 || !is_array($manifest['renderPoints'] ?? null)) {
         throw new InvalidArgumentException('Expected a schemaVersion 1 render-point manifest.');
     }
-    $index = BuildRadarIndex($manifest['renderPoints'], null, 20000, $manifest['randomSpotHub'] ?? []);
+    $index = BuildRadarIndex($manifest['renderPoints'], null, RADAR_CELL_CM, $manifest['randomSpotHub'] ?? []);
     require_once __DIR__ . '/markers.php';
     WriteMarkerJson($output, $index);
     printf("Indexed %d radar entries across %d puzzle types.\n", count($index['positions']), count($index['typeKeys']));

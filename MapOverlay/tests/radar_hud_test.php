@@ -74,6 +74,11 @@ $textureNames = array_map(static fn(object $value): string => $radar->Imports[-1
 CheckRadarHud($textureNames === array_map(static fn(string $key): string => GetOverlayTypes()[$key]['iconAsset'], $radarIndex['typeKeys']), 'SSRadarTypeTextures must hold each type icon in radar type order.');
 $scanCode = json_encode([$radarFunctions['SSRadarScan']->ScriptBytecode, $radarFunctions['SSRadarStartScan']->ScriptBytecode], JSON_THROW_ON_ERROR);
 CheckRadarHud(str_contains($scanCode, '"SSRadarTypeBits"') && str_contains($scanCode, '"SSRadarSelectedMask"') && str_contains($scanCode, '"SSRadarScanType"') && str_contains($scanCode, '"SSRadarMinRow"'), 'Radar scan must walk every type selected in SSRadarSelectedMask.');
+$publishIndex = array_search('SSRadarPublish', array_column($radar->Exports, 'ObjectName'), true) + 1;
+CheckRadarHud(str_contains($scanCode, '"SSRadarRing"') && str_contains($scanCode, '"SSRadarMaxRing"') && str_contains($scanCode, '"SSRadarEdgeCm"') && isset($radarFields['SSRadarMergeIndices'], $radarFields['SSRadarMergeDistances'])
+    && isset($radarFunctions['SSRadarPublish']) && str_contains($scanCode, '"StackNode":' . $publishIndex . ','),
+    'Radar scan must go ring by ring from the player and publish what it has found when a call runs out of steps.');
+CheckRadarHud($radarManifest['cellSizeCm'] == RADAR_CELL_CM && count($radarDefaults['SSRadarOffsets']->Value) === count($radarIndex['typeKeys']) * $radarIndex['width'] * $radarIndex['height'] + 1, 'Radar must search the index at its own cell size.');
 CheckRadarHud(str_contains(json_encode($radarFunctions['SSRadarRender']->ScriptBytecode, JSON_THROW_ON_ERROR), '"SSRadarPinTextures"') && isset($radarFields['SSRadarPinType23']) && $radarDefaults['SSRadarPinType0']->Value === -1, 'Radar pins must take icons from their own point type with a per-pin cache.');
 $pinTextureNames = array_map(static fn(object $value): string => $radar->Imports[-1 - $value->Value]->ObjectName, $radarDefaults['SSRadarPinTextures']->Value);
 CheckRadarHud($pinTextureNames === [...array_map(static fn(string $key): string => OverlayStaticIconAsset(GetOverlayTypes()[$key]['iconAsset']), $radarIndex['typeKeys']),
@@ -361,7 +366,8 @@ foreach (['"ViewfinderImage"', '"SSRadarSightPointById"', '"SSRadarSightLocated"
 CheckRadarHud(str_contains($sightCode('SSRadarMatchesPentadFocus'), '"SSRadarSightLocated"') && str_contains($sightCode('SSRadarMatchesPentadFocus'), '"SSRadarSightId"')
     && $sightCalls('SSRadarScan', 'SSRadarMatchesPentadFocus') && $sightCalls('SSRadarIsPointShown', 'SSRadarMatchesPentadFocus'),
     'The compass must hide Sightseers while a photo is held or a photo\'s spot is unknown.');
-CheckRadarHud(str_contains($sightCode('SSRadarStartScan'), '"Value":' . OverlayTypeBit('viewfinder')) , 'With Sightseer ticked the search must reach one more cell.');
+CheckRadarHud(str_contains($sightCode('SSRadarStartScan'), '"SSRadarWideMinCol"') && str_contains($sightCode('SSRadarStartScan'), '"Value":' . RADAR_WIDE_REACH_CM)
+    && str_contains($sightCode('SSRadarScan'), '"SSRadarWideMaxRow"') && str_contains($sightCode('SSRadarScan'), '"SSRadarWide"'), 'Sightseers must be searched over wider bounds: a daily one\'s photo stands away from the cell it is filed in.');
 CheckRadarHud(str_contains($sightCode('SSRadarRenderMarkers'), '"SSRadarSightId"') && str_contains($sightCode('SSRadarRenderMarkers'), '"SSRadarSightArrow"'), 'A held photo\'s solve spot must draw like a map marker.');
 $sightExports = array_column($sightRadar->Exports, null, 'ObjectName');
 foreach (['SSRadarSight', 'SSRadarSightArrow', 'SSRadarSightDistance'] as $name) {
