@@ -22,7 +22,8 @@ function BuildRadarRuntimeFixture(string $output, string $worldPath, bool $probe
         $point('Range400', 'logicGrid', 40000, 0), $point('Range400Outside', 'logicGrid', 40000.5, 0), $point('RangeWest', 'logicGrid', -40000, 0),
         $point('RangeSouth', 'logicGrid', 0, -40000), $point('RangeNorth', 'logicGrid', 0, 40000),
         $point('Sight', 'viewfinder', 30000, 0)];
-    foreach (range(0, 299) as $n) { $points[] = $point(sprintf('Near%04d', $n), 'hiddenRing', 1000 + $n, 0); }
+    // Enough rings in the player's own cell that a search of them takes three calls.
+    foreach (range(0, intdiv(RADAR_SCAN_STEPS * 9, 4) - 1) as $n) { $points[] = $point(sprintf('Near%04d', $n), 'hiddenRing', 1000 + $n, 0); }
     foreach (range(0, 4999) as $n) { $points[] = $point(sprintf('Far%04d', $n), 'hiddenRing', 100000 + $n, 100000); }
     $index = BuildRadarIndex($points, $catalog);
     [$radar, $manifest] = BuildRadarWidget($base, $index);
@@ -103,7 +104,7 @@ function BuildRadarRuntimeFixture(string $output, string $worldPath, bool $probe
         $index = $moved ?? $index;
         $query = BeginRadarQuery($index, ['x' => $x, 'y' => $y, 'z' => 0], $types, true, $range, 24, [], 'viewfinder');
         $calls = [];
-        do { $before = $query['processed']; $done = StepRadarQuery($index, $query, 128); $calls[] = $query['processed'] - $before; } while (!$done);
+        do { $before = $query['processed']; $done = StepRadarQuery($index, $query, RADAR_SCAN_STEPS); $calls[] = $query['processed'] - $before; } while (!$done);
         return $calls;
     };
     $oneCall = static function (array $types, float $x, float $y, float $range) use ($searchCalls): void {
@@ -149,16 +150,16 @@ function BuildRadarRuntimeFixture(string $output, string $worldPath, bool $probe
     $select('SaveStats.Type.hiddenCube', false, false); $step();
     $assert($intEqual($get('SSRadarVisitedLastUpdate'), 0), 'disabled radar stops work');
     $assert($math('EqualEqual_ByteByte', $visibility(), FilterExpr('ByteConst', ['Value' => 1])), 'disabling hides radar');
-    // 300 rings stand in the player's own cell: the search takes three calls, and shows the
+    // Many rings stand in the player's own cell: the search takes three calls, and shows the
     // nearest found so far after each.
     $dense = $searchCalls(['hiddenRing'], 0, 0, 20000);
-    if (count($dense) !== 3 || $dense[0] !== 128 || $dense[1] !== 128 || $dense[2] >= 128) { throw new LogicException('The dense search is expected to take two full calls and part of a third.'); }
+    if (count($dense) !== 3 || $dense[0] !== RADAR_SCAN_STEPS || $dense[1] !== RADAR_SCAN_STEPS || $dense[2] >= RADAR_SCAN_STEPS) { throw new LogicException('The dense search is expected to take two full calls and part of a third.'); }
     $select('SaveStats.Type.hiddenRing'); $step();
-    $assert($intEqual($get('SSRadarVisitedLastUpdate'), 128), 'first update visits budget');
+    $assert($intEqual($get('SSRadarVisitedLastUpdate'), RADAR_SCAN_STEPS), 'first update visits budget');
     $assert($intEqual($count(), 24), 'pins found so far show before the search ends');
     $assert($get('SSRadarScanActive'), 'the search is still running');
     $step();
-    $assert($intEqual($get('SSRadarVisitedLastUpdate'), 128), 'second update visits budget');
+    $assert($intEqual($get('SSRadarVisitedLastUpdate'), RADAR_SCAN_STEPS), 'second update visits budget');
     $step();
     $assert($intEqual($get('SSRadarVisitedLastUpdate'), $dense[2]), 'final update ignores 5000 distant points');
     $assert($math('Not_PreBool', $get('SSRadarScanActive')), 'the search has ended');
@@ -179,8 +180,8 @@ function BuildRadarRuntimeFixture(string $output, string $worldPath, bool $probe
     $code[] = $array('Array_Get', $get('SSRadarDisplayIndices'), $int(0), $l('Point'));
     $assert($intEqual($l('Point'), $expectedFirst), 'nearest point first');
     $step(15000, 1000);
-    if ($searchCalls(['hiddenRing'], 15000, 1000, 20000)[0] !== 128) { throw new LogicException('The search after the jump is expected to fill its first call.'); }
-    $assert($intEqual($get('SSRadarVisitedLastUpdate'), 128), 'a 150m jump starts a new bounded search');
+    if ($searchCalls(['hiddenRing'], 15000, 1000, 20000)[0] !== RADAR_SCAN_STEPS) { throw new LogicException('The search after the jump is expected to fill its first call.'); }
+    $assert($intEqual($get('SSRadarVisitedLastUpdate'), RADAR_SCAN_STEPS), 'a 150m jump starts a new bounded search');
     $assert($intEqual($count(), 24), 'a jump keeps the pins that still fit while the new search runs');
     $assert($math('NearlyEqual_FloatFloat', $get('SSRadarScanX'), $float(15000), $float(0.001)), 'search anchor replaced');
     $select('None');
@@ -207,7 +208,7 @@ function BuildRadarRuntimeFixture(string $output, string $worldPath, bool $probe
     $select('SaveStats.Type.hiddenRing');
     foreach (range(0, 2) as $n) { $step($n * 4000, 0); }
     $assert($intEqual($count(), 24), '400m moving scan completes after ordinary 40m steps');
-    $assert($math('LessEqual_IntInt', $get('SSRadarVisitedLastUpdate'), $int(128)), '400m movement stays within callback budget');
+    $assert($math('LessEqual_IntInt', $get('SSRadarVisitedLastUpdate'), $int(RADAR_SCAN_STEPS)), '400m movement stays within callback budget');
     $step(12000, 0);
     $assert($intEqual($count(), 24), 'ordinary movement refresh preserves previous display');
     $setView(1, 1);

@@ -93,7 +93,8 @@ ordinary save backup before testing; no debug save or console command is needed.
   nearest pins should be on it within about a second and the rest fill in
   behind them, at the 100 m and 400 m ranges, standing and walking. Pins
   already on the compass should stay while it searches again. Frame rate
-  should be no lower than with one type ticked.
+  should be no lower than with one type ticked, and there should be no
+  stutter ten times a second.
 - Play in sparse and dense areas at several zoom levels. Report stutters or
   delayed compass updates with location and type; do not infer an FPS improvement
   solely from the engine regression tests.
