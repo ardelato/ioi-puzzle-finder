@@ -18,6 +18,9 @@
   ones out now. The game deals new grids when it restarts, so they don't
   follow **Show daily puzzles**. Your ticked types reset once with this
   update, because the list of types grew.
+- Lore Fragments are listed again: their row under **Other** now shows in
+  each of the five zones, with the fragments that sit there, and they count
+  in that zone's *N left*. Before, the row was hidden on all five.
 
 ## 0.4.0 (2026-12-01)
 
