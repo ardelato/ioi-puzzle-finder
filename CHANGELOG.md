@@ -21,6 +21,11 @@
 - Lore Fragments are listed again: their row under **Other** now shows in
   each of the five zones, with the fragments that sit there, and they count
   in that zone's *N left*. Before, the row was hidden on all five.
+- Puzzles that stand within a step or two of each other each get their own
+  map pin. The game's map folded pins closer than about 1.5 m into one, so
+  one puzzle could show its neighbour's icon while the neighbour had no pin
+  at all. Such pins are now drawn about 2 m apart; the compass still points
+  at each puzzle's true spot.
 
 ## 0.4.0 (2026-12-01)
 

@@ -23,6 +23,61 @@ const OVERLAY_BEACON_NAME = 'Return Beacon';
 /** What a Sightseer's pin is called while its photo is held and the pin marks where to solve it. */
 const OVERLAY_SIGHT_HELD_NAME = 'Sightseer - solve it from here';
 
+/**
+ * How far apart, in world units (cm), any two pins are drawn. The game's map folds markers
+ * that stand close together into one entry, so one pin took its neighbour's icon and the
+ * neighbour had no pin of its own. Seen in game for pins up to 141 units apart, and not
+ * from 200 on.
+ */
+const OVERLAY_PIN_APART = 200.0;
+
+/**
+ * Moves pins that would be drawn closer than OVERLAY_PIN_APART away from each other, each pair
+ * along the line between them, until none is; pins on the same spot fan out around it. Returns
+ * the new [xs, ys]. Only where a pin is drawn changes: the compass keeps every puzzle's true
+ * position.
+ */
+function OverlaySpreadPins(array $xs, array $ys): array
+{
+    $count = count($xs);
+    $cellOf = static fn(float $v): int => (int)floor($v / OVERLAY_PIN_APART);
+    for ($round = 0; $round < 1000; $round++) {
+        $cells = [];
+        for ($pin = 0; $pin < $count; $pin++) { $cells[$cellOf($xs[$pin]) . ':' . $cellOf($ys[$pin])][] = $pin; }
+        $moved = false;
+        for ($pin = 0; $pin < $count; $pin++) {
+            // The cells are as the round began. A pair that a move in this round brought close
+            // without the cells showing it is found by the next round.
+            $cellX = $cellOf($xs[$pin]);
+            $cellY = $cellOf($ys[$pin]);
+            for ($dx = -1; $dx <= 1; $dx++) {
+                for ($dy = -1; $dy <= 1; $dy++) {
+                    foreach ($cells[($cellX + $dx) . ':' . ($cellY + $dy)] ?? [] as $other) {
+                        if ($other <= $pin) { continue; }
+                        $ux = $xs[$other] - $xs[$pin];
+                        $uy = $ys[$other] - $ys[$pin];
+                        $distance = hypot($ux, $uy);
+                        if ($distance >= OVERLAY_PIN_APART) { continue; }
+                        // Pins on one spot have no line between them: each pair takes its own
+                        // direction, a golden angle on from the last.
+                        if ($distance < 0.01) { $ux = cos(2.399963 * ($pin + $other)); $uy = sin(2.399963 * ($pin + $other)); }
+                        else { $ux /= $distance; $uy /= $distance; }
+                        // Half the shortfall each, and a little over so rounding can't leave them short.
+                        $push = (OVERLAY_PIN_APART - $distance) / 2 + 0.5;
+                        $xs[$pin] -= $ux * $push;
+                        $ys[$pin] -= $uy * $push;
+                        $xs[$other] += $ux * $push;
+                        $ys[$other] += $uy * $push;
+                        $moved = true;
+                    }
+                }
+            }
+        }
+        if (!$moved) { return [$xs, $ys]; }
+    }
+    throw new RuntimeException('Pins could not be spread apart.');
+}
+
 /** Per-pin arrays and the type-and-zone grouping, from the render manifest's points. */
 function OverlayPinData(array $renderPoints, array $typeKeys): array
 {
@@ -75,6 +130,7 @@ function OverlayPinData(array $renderPoints, array $typeKeys): array
     $groupStart = [];
     foreach ($groups as $group) { $groupStart[] = count($members); array_push($members, ...$group); }
     $groupStart[] = count($members);
+    [$pins['x'], $pins['y']] = OverlaySpreadPins($pins['x'], $pins['y']);
     return $pins + ['members' => $members, 'groupStart' => $groupStart];
 }
 
