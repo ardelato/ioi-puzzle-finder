@@ -465,6 +465,8 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
         $localCall('SSRadarInitMaze'),
         $let('Sin', $math('DegSin', $state('SSRadarYaw'))), $let('Cos', $math('DegCos', $state('SSRadarYaw'))),
         $let('Scale', $math('Divide_FloatFloat', $f(96), $state('SSRadarViewRadiusCm'))),
+        // Wall lines are a fifth of a cell thick on screen, between 1 px and the bar's own 3 px.
+        $let('Thick', $math('FClamp', $mul($mul($math('FMin', $state('SSRadarMazeCellCm'), $state('SSRadarMazeCellYCm')), $l('Scale')), $f(0.2 / 3)), $f(1 / 3), $f(1))),
         $let('Count', $i(0)),
         $unless($state('SSRadarMazeActive'), 'Walls'),
         $let('Count', $math('Min', $array('Array_Length', $state('SSRadarWallAX')), $i(RADAR_LABYRINTH_WALLS))),
@@ -480,7 +482,7 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
         ...$screen('AX', 'AY', 'SAX', 'SAY'), ...$screen('BX', 'BY', 'SBX', 'SBY'),
         $let('DX', $sub($l('SBX'), $l('SAX'))), $let('DY', $sub($l('SBY'), $l('SAY'))),
         $b->method($l('Bar'), 'Widget', 'SetRenderTranslation', [$math('MakeVector2D', $mul($math('Add_FloatFloat', $l('SAX'), $l('SBX')), $f(0.5)), $mul($math('Add_FloatFloat', $l('SAY'), $l('SBY')), $f(0.5)))]),
-        $b->method($l('Bar'), 'Widget', 'SetRenderScale', [$math('MakeVector2D', $mul($math('Sqrt', $math('Add_FloatFloat', $mul($l('DX'), $l('DX')), $mul($l('DY'), $l('DY')))), $f(0.01)), $f(1))]),
+        $b->method($l('Bar'), 'Widget', 'SetRenderScale', [$math('MakeVector2D', $mul($math('Sqrt', $math('Add_FloatFloat', $mul($l('DX'), $l('DX')), $mul($l('DY'), $l('DY')))), $f(0.01)), $l('Thick'))]),
         $b->method($l('Bar'), 'Widget', 'SetRenderTransformAngle', [$math('DegAtan2', $l('DY'), $l('DX'))]),
         $unless($math('EqualEqual_IntInt', $l('Kind'), $i(1)), 'Glass'),
         $b->method($l('Bar'), 'Image', 'SetColorAndOpacity', [$math('MakeColor', $f(1), $f(1), $f(1), $f(0.95))]), $jump('Colored'),
@@ -535,7 +537,7 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
     ];
     $b->define('SSRadarRenderMaze', [], ['Sin' => 'Float', 'Cos' => 'Float', 'Scale' => 'Float', 'Count' => 'Int', 'Limit' => 'Int', 'K' => 'Int', 'Kind' => 'Int', 'Bar' => 'Object', 'Text' => 'Object',
         'AX' => 'Float', 'AY' => 'Float', 'BX' => 'Float', 'BY' => 'Float', 'SAX' => 'Float', 'SAY' => 'Float', 'SBX' => 'Float', 'SBY' => 'Float', 'DX' => 'Float', 'DY' => 'Float',
-        'Angle' => 'Float', 'Side' => 'Float', 'SideY' => 'Float'], $render);
+        'Angle' => 'Float', 'Side' => 'Float', 'SideY' => 'Float', 'Thick' => 'Float'], $render);
     $b->native['Image'] = OverlayImport($b->asset, 'Image', $b->native['UMG'], '/Script/CoreUObject', 'Class');
     $b->native['TextBlock'] = OverlayImport($b->asset, 'TextBlock', $b->native['UMG'], '/Script/CoreUObject', 'Class');
     $patch($fn, ['Bar' => 'Image', 'Text' => 'TextBlock']);
