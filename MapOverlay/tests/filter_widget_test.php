@@ -71,7 +71,7 @@ try {
     $details = json_decode(file_get_contents($manifest), false, 512, JSON_THROW_ON_ERROR);
     $generatedText = file_get_contents($output);
     CheckFilter(str_contains($generatedText, 'SSRadarIsSiteLive') && str_contains($generatedText, 'Show daily puzzles') && !str_contains($generatedText, 'Show possible sites'), 'Map site markers must ask the radar whether a random-spot puzzle stands on them.');
-    CheckFilter(count($details->functionNames) === 113 && count($details->checkboxNames) === 84, 'Filter manifest lost functions or controls.');
+    CheckFilter(count($details->functionNames) === 115 && count($details->checkboxNames) === 84, 'Filter manifest lost functions or controls.');
     // The return beacon: a hidden Great Pearl whose own marker is the beacon's pin.
     $generatedExports = array_column($generated->Exports, null, 'ObjectName');
     $generatedImport = static function (string $name) use ($generated): ?object {
@@ -336,7 +336,7 @@ try {
         CheckFilter(str_contains($initializedBytecode, '"FunctionName":"SSOverlayEatClick"') && str_contains($initializedBytecode, '"Path":["' . $event . '"]'), 'The click catcher must take every mouse button, not only left clicks.');
     }
     CheckFilter(array_column($exports['SSOverlayEatClick']->LoadedProperties, 'PropertyFlags', 'Name')['ReturnValue'] === 'CPF_Parm, CPF_OutParm, CPF_ReturnParm', 'The click handler must return its reply.');
-    foreach (['SSOverlayBackdrop', 'SSOverlayPanel', 'SSOverlayRadarPanel', 'SSOverlayTabs', 'VerticalBox_100', 'Border_76', 'Image_2'] as $inside) {
+    foreach (['SSOverlayFrameLegend', 'SSOverlayFramePuzzles', 'SSOverlayFrameRadar', 'SSOverlayFrameFolded', 'SSOverlayPanel', 'SSOverlayRadarPanel', 'SSOverlayTabs', 'VerticalBox_100', 'Border_76', 'Image_2'] as $inside) {
         CheckFilter($propsOf($generated->Exports[$slotOf($exports[$inside]) - 1])['Parent'] === $canvasIndex, $inside . ' must sit inside the click catcher so a click that misses a row cannot reach the map.');
     }
     foreach (['ScaleBox_3', 'SandboxModalContainer'] as $above) {
@@ -355,7 +355,38 @@ try {
     CheckFilter(substr_count($zoneRows, '"StackNode":' . $lenImport . ',') === 1 && str_contains($zoneRows, '"Path":["Empty"]') && str_contains($zoneRows, '"Value":"Airborne"'),
         'An empty search must list every row (UE4 Contains is false for an empty string), and a search must match category names.');
     CheckFilter(!str_contains($zoneRows, '"Path":["SSOverlayType_'), 'The search must hide ticked types too: a row must not stay listed because it is ticked.');
-    CheckFilter(!str_contains(json_encode($exports['SSOverlayShowTabPuzzles']->ScriptBytecode, JSON_THROW_ON_ERROR), 'SetPosition'), 'Switching tabs must not resize the box.');
+    // The menu: tab strip along the bottom edge, a frame per state that reaches up only as far
+    // as its tab needs, and a fold tab that leaves the strip alone.
+    $layoutOf = static function (string $widget) use ($generated, $exports, $slotOf): array {
+        $layout = array_column(array_column($generated->Exports[$slotOf($exports[$widget]) - 1]->Data, 'Value', 'Name')['LayoutData'], 'Value', 'Name');
+        return ['offsets' => array_column($layout['Offsets'], 'Value', 'Name'), 'anchorTop' => $layout['Anchors'][0]->Value[0]->Value->Y];
+    };
+    $frameTop = static fn(string $state): float => $layoutOf('SSOverlayFrame' . $state)['offsets']['Top'];
+    $tabStrip = $layoutOf('SSOverlayTabs');
+    CheckFilter((float)$tabStrip['anchorTop'] === 1.0 && $tabStrip['offsets']['Top'] > 0, 'The tab strip must hang from the box\'s bottom edge, clear of the quest tracker above the box.');
+    CheckFilter($frameTop('Folded') > $frameTop('Radar') && $frameTop('Radar') > $frameTop('Puzzles') && $frameTop('Radar') > $frameTop('Legend'),
+        'Folded must be the strip alone, and the Compass tab must not keep the taller tabs\' height.');
+    foreach (['Puzzles' => 'SSOverlayPanel', 'Radar' => 'SSOverlayRadarPanel', 'Legend' => 'VerticalBox_100'] as $state => $content) {
+        CheckFilter($layoutOf($content)['offsets']['Top'] > $frameTop($state), $content . ' must start under its own frame\'s top edge.');
+    }
+    $visibilityOf = static fn(string $widget): ?string => array_column($exports[$widget]->Data, 'Value', 'Name')['Visibility'] ?? null;
+    CheckFilter($visibilityOf('SSOverlayFrameLegend') === 'ESlateVisibility::SelfHitTestInvisible' && $visibilityOf('SSOverlayFrameFolded') === 'ESlateVisibility::Collapsed'
+        && $visibilityOf('Border_76') === 'ESlateVisibility::Collapsed', 'The map must open on the Legend frame, with the game\'s own legend art replaced by the frames\' copies.');
+    $bytecodeOf = static fn(string $function): string => json_encode($exports[$function]->ScriptBytecode, JSON_THROW_ON_ERROR);
+    foreach (['SSOverlayShowTabLegend', 'SSOverlayShowTabPuzzles', 'SSOverlayShowTabRadar', 'SSOverlayApplyFold'] as $function) {
+        CheckFilter(str_contains($bytecodeOf($function), '"Path":["SSOverlayClickCatcher"]'), $function . ' must set whether the click catcher takes the pointer: not while folded, when it lies over bare map.');
+        CheckFilter(!str_contains($bytecodeOf($function), 'SetPosition') && substr_count($bytecodeOf($function), '"Path":["SSOverlayFrame') === 4,
+            $function . ' must switch frames by showing one and hiding the rest, never by resizing.');
+    }
+    CheckFilter(str_contains($bytecodeOf('SSOverlayShowTabRadar'), '"Path":["SSOverlayMenuFolded"]') && str_contains($bytecodeOf('SSOverlayShowTabRadar'), '"Path":["SSOverlayMenuTab"]'),
+        'Clicking a tab must open a folded menu on that tab and remember it.');
+    $toggleFold = $bytecodeOf('SSOverlayToggleFold');
+    foreach (['SSOverlayShowTabLegend', 'SSOverlayShowTabPuzzles', 'SSOverlayShowTabRadar', 'SSOverlayApplyFold', 'SSOverlayPublishRadar'] as $called) {
+        CheckFilter(str_contains($toggleFold, '"StackNode":' . (array_search($exports[$called], $generated->Exports, true) + 1) . ','), 'The fold tab must fold the menu, reopen it on its last tab and have the radar save the state: ' . $called . '.');
+    }
+    CheckFilter(str_contains($bytecodeOf('SSOverlayPublishRadar'), '"VirtualFunctionName":"SSRadarSetMenuFolded"') && str_contains($bytecodeOf('OnInitialized'), '"Path":["SSRadarMenuFolded"]')
+        && str_contains($bytecodeOf('OnInitialized'), '"StackNode":' . (array_search($exports['SSOverlayApplyFold'], $generated->Exports, true) + 1) . ','),
+        'The folded state must reach the radar, which saves it, and a menu left folded must open folded.');
     CheckFilter(str_contains($zoneRows, '"Path":["DisplayIndex"]') && str_contains($zoneRows, '"Path":["SSOverlayZoneLabel"]'), 'The zone title must come from the selected zone entry.');
     CheckFilter(str_contains($zoneRows, '"Path":["SSOverlayView_hideDone"]') && isset($exports['SSOverlayCheck_view_hideDone']), 'Completed types must be hideable.');
     $countsCode = json_encode($exports['SSOverlayRefreshCounts']->ScriptBytecode, JSON_THROW_ON_ERROR);
@@ -375,7 +406,8 @@ try {
     $checkStyle = array_column($exports['SSOverlayCheck_type_matchbox']->Data, null, 'Name')['WidgetStyle'] ?? null;
     CheckFilter($checkStyle !== null && $checkStyle->StructType === 'CheckBoxStyle' && count($checkStyle->Value) === 6, 'Filter checkboxes must use the gold diamond style.');
     $legendSlots = array_column($exports['SSOverlayClickCanvas']->Data, 'Value', 'Name')['Slots'];
-    CheckFilter($generated->Exports[$legendSlots[0]->Value - 1]->ObjectName === 'SSOverlayBackdropSlot', 'The solid backdrop must draw beneath the game legend rows.');
+    CheckFilter(array_map(static fn(object $slot): string => $generated->Exports[$slot->Value - 1]->ObjectName, array_slice($legendSlots, 0, 4))
+        === ['SSOverlayFrameFoldedSlot', 'SSOverlayFrameLegendSlot', 'SSOverlayFramePuzzlesSlot', 'SSOverlayFrameRadarSlot'], 'The frames must draw beneath the game legend rows.');
     CheckFilter(str_contains(json_encode($exports['SSOverlayRefreshCounts']->ScriptBytecode, JSON_THROW_ON_ERROR), '"Path":["SSOverlayZoneHeader"]'), 'The Puzzles tab must show the detected zone.');
     $classProperties = array_column($exports['WBP_LargeMap_C']->LoadedProperties, 'Name');
     CheckFilter(in_array('VerticalBox_100', $classProperties, true) && array_column($exports['VerticalBox_100']->Data, 'Value', 'Name')['bIsVariable'] === 1, 'Legend tab must be able to hide the game legend list.');
