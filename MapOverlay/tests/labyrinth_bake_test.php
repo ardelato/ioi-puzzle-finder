@@ -88,6 +88,28 @@ LabyrinthBakeAssert($tables['MazeFloorStart'] === [0] && $tables['MazeFloorEnd']
 LabyrinthBakeAssert($tables['FloorWallStart'] === [0, 8] && $tables['FloorHoleStart'] === [0, 0] && $tables['FloorHoleEnd'] === [0, 1], 'radar table ranges');
 LabyrinthBakeAssert($tables['FloorMarkStart'] === [0, 1] && $tables['FloorMarkEnd'] === [1, 2] && $tables['MarkKind'] === [1, 2], 'radar marker tables');
 
+// Mazes that cannot be drawn as walled floors are left out and named, never drawn wrong.
+$open = ['ready=1', 'tries=0', 'mazes=2', 'MBP_HandmadeMirrorMaze_NoVolumes,50000,0,1000,0', 'MBP_HandmadeMirrorMaze_Open,0,0,1000,0', 'B5000,5000,1750,0,5000,5000,1000'];
+$openPieces = 0;
+foreach ([1000, 1500] as $bottom) {
+    // Six scattered walls per level and no floor tiles at all: walkways in a hall, not rooms.
+    for ($c = 0; $c < 6; $c++) {
+        $open[] = 'Ccube^M_MirrorMaze_Glass_01';
+        $open[] = sprintf('I%d,%d,%d,500,0,0,0,10,0,0,0,500', $c * 500 + 250, $c * 1000, $bottom + 250);
+        $openPieces++;
+    }
+}
+array_push($open, 'cubes=' . $openPieces, 'pads=0', 'end=1');
+$skipped = [];
+$none = BuildLabyrinthLayouts(ParseLabyrinthBakeLog('LoadMap: ' . LABYRINTH_BAKE_DONE_MAP . '?bake=' . implode(';', $open) . "\n"), [], $skipped);
+LabyrinthBakeAssert($none === [], 'a maze without volumes and a maze of open floors are not drawn');
+LabyrinthBakeAssert(($skipped['BP_HandmadeMirrorMaze_NoVolumes'] ?? '') === 'no bounding volumes', 'a maze without volumes is named');
+LabyrinthBakeAssert(str_starts_with($skipped['BP_HandmadeMirrorMaze_Open'] ?? '', 'open floors'), 'a maze of open floors is named');
+$skipped = [];
+BuildLabyrinthLayouts($dump, [], $skipped);
+LabyrinthBakeAssert($skipped === [], 'a walled, tiled maze is not skipped');
+LabyrinthBakeAssert(array_keys(LABYRINTH_BAKE_LEVELS) === ['pyramid', 'tutorial', 'deluxe', 'redwood'] && !in_array([], LABYRINTH_BAKE_LEVELS, true), 'every level set names its levels');
+
 // Transport failures are reported, never silently baked.
 foreach (['end=1' => 'end=0', 'cubes=' . $pieces => 'cubes=' . ($pieces + 1), 'ready=1' => 'ready=0', 'pads=2' => 'pads=3'] as $from => $to) {
     $failed = false;
@@ -97,4 +119,4 @@ foreach (['end=1' => 'end=0', 'cubes=' . $pieces => 'cubes=' . ($pieces + 1), 'r
 $failed = false;
 try { ParseLabyrinthBakeLog('no bake here'); } catch (RuntimeException) { $failed = true; }
 LabyrinthBakeAssert($failed, 'rejects a log without the done map');
-echo "Labyrinth bake transport, ownership, floor, wall-kind, hole, jump-pad marker and radar table checks passed.\n";
+echo "Labyrinth bake transport, ownership, floor, wall-kind, hole, jump-pad marker, skipped-maze and radar table checks passed.\n";

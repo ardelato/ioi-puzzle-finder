@@ -17,14 +17,29 @@ require_once dirname(__DIR__) . '/lib/uasset.php';
  * Jump pads are the way up: a pad gets '^' on its floor and, when the floor above is open over it,
  * that hole gets 'v' (the shaft you came up through), as Hub labyrinths mark their vertical links.
  */
-const LABYRINTH_BAKE_VERSION = 2;
+const LABYRINTH_BAKE_VERSION = 3;
 const LABYRINTH_BAKE_CELL = 500.0;
 const LABYRINTH_BAKE_DONE_MAP = '/Game/SaveStatsBake/SSLabyrinthBakeDone';
 const LABYRINTH_BAKE_DRIVER = '/Game/SaveStatsBake/BP_SSLabyrinthBake';
-const LABYRINTH_BAKE_LEVELS = ['pyramid' => [
-    '/Game/ASophia/Maps/MainMapSubmaps/RainForest/Dungeons/Rainforest_PyramidMirrorMaze',
-    '/Game/ASophia/Maps/MainMapSubmaps/RainForest/Dungeons/Rainforest_PyramidMirrorMaze_Puzzles',
-]];
+/** One headless run per set: the dump travels in a URL, so a run carries one dungeon's pieces. */
+const LABYRINTH_BAKE_LEVELS = [
+    // Vault of the Vitric.
+    'pyramid' => [
+        '/Game/ASophia/Maps/MainMapSubmaps/RainForest/Dungeons/Rainforest_PyramidMirrorMaze',
+        '/Game/ASophia/Maps/MainMapSubmaps/RainForest/Dungeons/Rainforest_PyramidMirrorMaze_Puzzles',
+    ],
+    'tutorial' => [
+        '/Game/ASophia/Maps/MainMapSubmaps/RainForest/Dungeons/Rainforest_MazePatternTutorial_Puzzles',
+        '/Game/ASophia/Maps/MainMapSubmaps/RainForest/Dungeons/HISM/Rainforest_MazePatternTutorial_HISM',
+    ],
+    'deluxe' => [
+        '/Game/ASophia/Maps/MainMapSubmaps/DeluxeEdition/Deluxe_Part1_Puzzles',
+        '/Game/ASophia/Maps/MainMapSubmaps/DeluxeEdition/HISM/Deluxe_Part1_HISM',
+    ],
+    'redwood' => [
+        '/Game/ASophia/Maps/MainMapSubmaps/Redwood/RedwoodZone/Redwood_CampaignObjects',
+    ],
+];
 
 /** Write the driver class and the Login (driver) and done maps as UAssetAPI JSON. */
 function BuildLabyrinthBakeAssets(object $baseWidget, object $baselineWorld, array $levels, string $outputDir): array
@@ -320,13 +335,18 @@ function LabyrinthInBox(array $p, array $box, array $margin = [40, 40, 60]): boo
  * Turn a dump into per-maze floor layouts in world space. Floors are clustered piece heights with at
  * least six walls (shafts and exit platforms are not floors). Holes are grid cells inside one of the
  * maze's volumes at walking height that have no floor tile; a maze's lowest floor never has holes.
+ *
+ * Not every maze can be drawn this way; $skipped names the ones left out and why. A maze without
+ * bounding volumes owns no pieces. A maze whose volumes are mostly open air (walkways over a drop
+ * rather than walled, tiled rooms) would come out as a floor of holes, more than the radar can
+ * show, so it is left out instead of drawn wrong.
  */
-function BuildLabyrinthLayouts(array $dump, array $markers = []): array
+function BuildLabyrinthLayouts(array $dump, array $markers = [], array &$skipped = []): array
 {
     $cell = LABYRINTH_BAKE_CELL;
     $layouts = [];
     foreach ($dump['mazes'] as $maze) {
-        if ($maze['boxes'] === []) { continue; }
+        if ($maze['boxes'] === []) { $skipped[$maze['name']] = 'no bounding volumes'; continue; }
         $yaw = deg2rad($maze['yaw']);
         [$c, $s] = [cos(-$yaw), sin(-$yaw)];
         $local = static fn(array $p): array => [($p[0] - $maze['x']) * $c - ($p[1] - $maze['y']) * $s, ($p[0] - $maze['x']) * $s + ($p[1] - $maze['y']) * $c, $p[2] - $maze['z']];
@@ -355,7 +375,7 @@ function BuildLabyrinthLayouts(array $dump, array $markers = []): array
             $walls[] = ['a' => [$o[0] - $d[0] / 2, $o[1] - $d[1] / 2], 'b' => [$o[0] + $d[0] / 2, $o[1] + $d[1] / 2], 'bottom' => $o[2] - $lengths[$vertical] / 2,
                 'kind' => stripos((string)$piece['material'], 'Glass') !== false ? 0 : 1];
         }
-        if ($walls === []) { continue; }
+        if ($walls === []) { $skipped[$maze['name']] = 'no wall pieces in its volumes'; continue; }
         // Grid offset: wall endpoints lie on cell corners.
         $mode = static function (array $values) use ($cell): float {
             $counts = [];
@@ -410,7 +430,9 @@ function BuildLabyrinthLayouts(array $dump, array $markers = []): array
             }
             $floors[] = $floor;
         }
-        if ($floors === []) { continue; }
+        if ($floors === []) { $skipped[$maze['name']] = 'no floor with at least six walls'; continue; }
+        $holes = max(array_map(static fn(array $floor): int => count($floor['holes']), $floors));
+        if ($holes > RADAR_LABYRINTH_HOLES) { $skipped[$maze['name']] = "open floors ($holes untiled cells on one floor)"; continue; }
         // Jump pads inside this maze: '^' on the floor they stand on; 'v' on the hole right above, if any.
         foreach ($dump['pads'] ?? [] as $pad) {
             $inside = false;
@@ -442,6 +464,10 @@ function LabyrinthBakeMain(array $argv): int
 {
     $options = getopt('', ['mode:', 'base-widget:', 'baseline-world:', 'output-dir:', 'set:', 'log:', 'markers:', 'output:']);
     $command = $options['mode'] ?? '';
+    if ($command === 'sets') {
+        echo implode("\n", array_keys(LABYRINTH_BAKE_LEVELS)) . "\n";
+        return 0;
+    }
     if ($command === 'assets') {
         foreach (['base-widget', 'baseline-world', 'output-dir'] as $o) { if (!isset($options[$o])) { throw new InvalidArgumentException("assets requires --$o"); } }
         $levels = LABYRINTH_BAKE_LEVELS[$options['set'] ?? 'pyramid'] ?? throw new InvalidArgumentException('Unknown labyrinth set.');
@@ -453,13 +479,20 @@ function LabyrinthBakeMain(array $argv): int
     if ($command === 'layouts') {
         foreach (['log', 'output'] as $o) { if (!isset($options[$o])) { throw new InvalidArgumentException("layouts requires --$o"); } }
         $markers = isset($options['markers']) ? (json_decode(file_get_contents($options['markers']), true, 512, JSON_THROW_ON_ERROR)['markers'] ?? []) : [];
-        $layouts = BuildLabyrinthLayouts(ParseLabyrinthBakeLog((string)file_get_contents($options['log'])), $markers);
-        file_put_contents($options['output'], json_encode(['version' => LABYRINTH_BAKE_VERSION, 'labyrinths' => $layouts], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+        // One log per set; a maze only owns pieces inside its own volumes, so the dumps simply add up.
+        $dump = ['mazes' => [], 'pieces' => [], 'pads' => []];
+        foreach ((array)$options['log'] as $log) {
+            foreach (ParseLabyrinthBakeLog((string)file_get_contents($log)) as $part => $rows) { array_push($dump[$part], ...$rows); }
+        }
+        $skipped = [];
+        $layouts = BuildLabyrinthLayouts($dump, $markers, $skipped);
+        file_put_contents($options['output'], json_encode(['version' => LABYRINTH_BAKE_VERSION, 'labyrinths' => $layouts, 'skipped' => (object)$skipped], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
         echo json_encode(['labyrinths' => count($layouts), 'floors' => array_sum(array_map(static fn(array $l): int => count($l['floors']), $layouts)),
-            'walls' => array_sum(array_map(static fn(array $l): int => array_sum(array_map(static fn(array $f): int => count($f['walls']), $l['floors'])), $layouts))], JSON_THROW_ON_ERROR) . "\n";
+            'walls' => array_sum(array_map(static fn(array $l): int => array_sum(array_map(static fn(array $f): int => count($f['walls']), $l['floors'])), $layouts)),
+            'skipped' => (object)$skipped], JSON_THROW_ON_ERROR) . "\n";
         return 0;
     }
-    throw new InvalidArgumentException('Usage: php labyrinth_bake.php --mode assets --base-widget F --baseline-world F --output-dir D [--set pyramid] | --mode layouts --log F --output F [--markers F]');
+    throw new InvalidArgumentException('Usage: php labyrinth_bake.php --mode sets | --mode assets --base-widget F --baseline-world F --output-dir D [--set pyramid] | --mode layouts --log F [--log F ...] --output F [--markers F]');
 }
 
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
