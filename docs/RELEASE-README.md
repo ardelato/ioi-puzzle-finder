@@ -33,7 +33,8 @@ the game and remove `ZZ_IOIPuzzleFinder_P.pak` from the `Paks` folder.
 ## Use
 
 The map legend has three tabs: **Legend** (the game's own), **Puzzles** and
-**Compass**. **Puzzles** lists the puzzle categories in the zone selected on the
+**Compass**. The gold tab on its top edge folds it down to the three tab names;
+click a name to open that tab again. **Puzzles** lists the puzzle categories in the zone selected on the
 map, with how many puzzles are *left* in each. Tick a category to pin every type
 in it, or open it with its arrow and tick single types; hover a pin for its name
 and ID. Use the search box, **All**, **Clear** and **Hide completed** to manage
