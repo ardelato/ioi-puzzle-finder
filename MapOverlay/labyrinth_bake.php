@@ -14,11 +14,12 @@ require_once dirname(__DIR__) . '/lib/uasset.php';
  * BoundingVolumes (box components) enclose exactly its own pieces, so they clip one maze from its
  * neighbours. The game streams the levels in a headless run; a driver actor dumps the maze actors,
  * every cube instance and every jump pad into the pass-map URL, which the engine log records.
- * Jump pads are the way up: a pad gets '^' on its floor and, when the floor above is open over it,
- * that hole gets 'v' (the shaft you came up through), as Hub labyrinths mark their vertical links.
+ * Jump pads are the way up: a pad gets '^' on its floor, as Hub labyrinths mark their links up.
  */
-const LABYRINTH_BAKE_VERSION = 3;
+const LABYRINTH_BAKE_VERSION = 7;
 const LABYRINTH_BAKE_CELL = 500.0;
+/** More untiled cells than this on a walled level above the lowest marks a maze as open walkways. */
+const LABYRINTH_BAKE_OPEN_CELLS = 36;
 const LABYRINTH_BAKE_DONE_MAP = '/Game/SaveStatsBake/SSLabyrinthBakeDone';
 const LABYRINTH_BAKE_DRIVER = '/Game/SaveStatsBake/BP_SSLabyrinthBake';
 /** One headless run per set: the dump travels in a URL, so a run carries one dungeon's pieces. */
@@ -332,14 +333,16 @@ function LabyrinthInBox(array $p, array $box, array $margin = [40, 40, 60]): boo
 }
 
 /**
- * Turn a dump into per-maze floor layouts in world space. Floors are clustered piece heights with at
- * least six walls (shafts and exit platforms are not floors). Holes are grid cells inside one of the
- * maze's volumes at walking height that have no floor tile; a maze's lowest floor never has holes.
+ * Turn a dump into per-maze floor layouts in world space. A floor is a cluster of piece heights with
+ * at least six walls or six tiled cells (shafts and exit caps are not floors). Each floor lists its
+ * walls and the cells a player can stand on; a cell that isn't listed is a drop.
  *
- * Not every maze can be drawn this way; $skipped names the ones left out and why. A maze without
- * bounding volumes owns no pieces. A maze whose volumes are mostly open air (walkways over a drop
- * rather than walled, tiled rooms) would come out as a floor of holes, more than the radar can
- * show, so it is left out instead of drawn wrong.
+ * The floor cells are the level's tiles. The lowest level of a walled maze can stand on ground that
+ * isn't made of tiles, so its whole extent inside the maze's volumes counts as floor. An open maze
+ * (walkways over a drop rather than walled, tiled rooms) gets no such fill: only its tiles are floor,
+ * and it keeps every wall, also those standing over open air.
+ *
+ * $skipped names the mazes left out and why. A maze without bounding volumes owns no pieces.
  */
 function BuildLabyrinthLayouts(array $dump, array $markers = [], array &$skipped = []): array
 {
@@ -347,35 +350,46 @@ function BuildLabyrinthLayouts(array $dump, array $markers = [], array &$skipped
     $layouts = [];
     foreach ($dump['mazes'] as $maze) {
         if ($maze['boxes'] === []) { $skipped[$maze['name']] = 'no bounding volumes'; continue; }
-        $yaw = deg2rad($maze['yaw']);
-        [$c, $s] = [cos(-$yaw), sin(-$yaw)];
-        $local = static fn(array $p): array => [($p[0] - $maze['x']) * $c - ($p[1] - $maze['y']) * $s, ($p[0] - $maze['x']) * $s + ($p[1] - $maze['y']) * $c, $p[2] - $maze['z']];
-        $turn = static fn(array $v): array => [$v[0] * $c - $v[1] * $s, $v[0] * $s + $v[1] * $c, $v[2]];
-        $world = static fn(float $x, float $y): array => [$maze['x'] + $x * cos($yaw) - $y * sin($yaw), $maze['y'] + $x * sin($yaw) + $y * cos($yaw)];
-        $walls = $tiles = [];
-        foreach ($dump['pieces'] as $piece) {
-            if (strcasecmp((string)$piece['mesh'], 'cube') !== 0) { continue; }
-            $inside = false;
-            foreach ($maze['boxes'] as $box) { if (LabyrinthInBox($piece['o'], $box)) { $inside = true; break; } }
-            if (!$inside) { continue; }
-            $axes = [$piece['x'], $piece['y'], $piece['z']];
-            $lengths = array_map(static fn(array $v): float => sqrt($v[0] ** 2 + $v[1] ** 2 + $v[2] ** 2), $axes);
-            $vertical = 0; $best = -1.0;
-            foreach ($axes as $k => $v) { $r = $lengths[$k] > 0 ? abs($v[2]) / $lengths[$k] : 0; if ($r > $best) { $best = $r; $vertical = $k; } }
-            $horizontal = array_values(array_diff([0, 1, 2], [$vertical]));
-            $o = $local($piece['o']);
-            if ($lengths[$vertical] < 50) {
-                $a1 = $turn($axes[$horizontal[0]]); $a2 = $turn($axes[$horizontal[1]]);
-                $tiles[] = ['o' => $o, 'hx' => (abs($a1[0]) + abs($a2[0])) / 2, 'hy' => (abs($a1[1]) + abs($a2[1])) / 2];
-                continue;
+        // The dump rounds the maze's yaw to whole degrees; the walls give the exact one. Without it the
+        // floor cells drift off the walls by up to a tenth of a cell across a large maze.
+        $pieces = static function (float $degrees) use ($maze, $dump): array {
+            $yaw = deg2rad($degrees);
+            [$c, $s] = [cos(-$yaw), sin(-$yaw)];
+            $local = static fn(array $p): array => [($p[0] - $maze['x']) * $c - ($p[1] - $maze['y']) * $s, ($p[0] - $maze['x']) * $s + ($p[1] - $maze['y']) * $c, $p[2] - $maze['z']];
+            $turn = static fn(array $v): array => [$v[0] * $c - $v[1] * $s, $v[0] * $s + $v[1] * $c, $v[2]];
+            $walls = $tiles = [];
+            foreach ($dump['pieces'] as $piece) {
+                if (strcasecmp((string)$piece['mesh'], 'cube') !== 0) { continue; }
+                $inside = false;
+                foreach ($maze['boxes'] as $box) { if (LabyrinthInBox($piece['o'], $box)) { $inside = true; break; } }
+                if (!$inside) { continue; }
+                $axes = [$piece['x'], $piece['y'], $piece['z']];
+                $lengths = array_map(static fn(array $v): float => sqrt($v[0] ** 2 + $v[1] ** 2 + $v[2] ** 2), $axes);
+                $vertical = 0; $best = -1.0;
+                foreach ($axes as $k => $v) { $r = $lengths[$k] > 0 ? abs($v[2]) / $lengths[$k] : 0; if ($r > $best) { $best = $r; $vertical = $k; } }
+                $horizontal = array_values(array_diff([0, 1, 2], [$vertical]));
+                $o = $local($piece['o']);
+                if ($lengths[$vertical] < 50) {
+                    $a1 = $turn($axes[$horizontal[0]]); $a2 = $turn($axes[$horizontal[1]]);
+                    $tiles[] = ['o' => $o, 'hx' => (abs($a1[0]) + abs($a2[0])) / 2, 'hy' => (abs($a1[1]) + abs($a2[1])) / 2];
+                    continue;
+                }
+                $long = $lengths[$horizontal[0]] >= $lengths[$horizontal[1]] ? $horizontal[0] : $horizontal[1];
+                if ($lengths[$long] < 300) { continue; }
+                $d = $turn($axes[$long]);
+                $walls[] = ['a' => [$o[0] - $d[0] / 2, $o[1] - $d[1] / 2], 'b' => [$o[0] + $d[0] / 2, $o[1] + $d[1] / 2], 'bottom' => $o[2] - $lengths[$vertical] / 2,
+                    'kind' => stripos((string)$piece['material'], 'Glass') !== false ? 0 : 1];
             }
-            $long = $lengths[$horizontal[0]] >= $lengths[$horizontal[1]] ? $horizontal[0] : $horizontal[1];
-            if ($lengths[$long] < 300) { continue; }
-            $d = $turn($axes[$long]);
-            $walls[] = ['a' => [$o[0] - $d[0] / 2, $o[1] - $d[1] / 2], 'b' => [$o[0] + $d[0] / 2, $o[1] + $d[1] / 2], 'bottom' => $o[2] - $lengths[$vertical] / 2,
-                'kind' => stripos((string)$piece['material'], 'Glass') !== false ? 0 : 1];
-        }
+            return [$walls, $tiles];
+        };
+        [$walls] = $pieces((float)$maze['yaw']);
         if ($walls === []) { $skipped[$maze['name']] = 'no wall pieces in its volumes'; continue; }
+        $offsets = array_map(static fn(array $w): float => fmod(rad2deg(atan2($w['b'][1] - $w['a'][1], $w['b'][0] - $w['a'][0])) + 405, 90) - 45, $walls);
+        sort($offsets);
+        $degrees = round($maze['yaw'] + $offsets[intdiv(count($offsets), 2)], 3);
+        [$walls, $tiles] = $pieces($degrees);
+        $yaw = deg2rad($degrees);
+        $world = static fn(float $x, float $y): array => [$maze['x'] + $x * cos($yaw) - $y * sin($yaw), $maze['y'] + $x * sin($yaw) + $y * cos($yaw)];
         // Grid offset: wall endpoints lie on cell corners.
         $mode = static function (array $values) use ($cell): float {
             $counts = [];
@@ -406,54 +420,75 @@ function BuildLabyrinthLayouts(array $dump, array $markers = [], array &$skipped
                 for ($y = (int)floor(($t['o'][1] - $t['hy'] - $gy) / $cell + 0.5); $y < (int)ceil(($t['o'][1] + $t['hy'] - $gy) / $cell - 0.5); $y++) { $byLevel[$k]['tiles']["$x,$y"] = true; }
             }
         }
+        // Open maze: above its lowest level, more of the walls' extent is air than LABYRINTH_BAKE_OPEN_CELLS.
+        $extent = static function (array $walls, int $margin) use ($cell, $gx, $gy): array {
+            $xs = $ys = [];
+            foreach ($walls as $w) { foreach ([$w['a'], $w['b']] as $p) { $xs[] = (int)round(($p[0] - $gx) / $cell); $ys[] = (int)round(($p[1] - $gy) / $cell); } }
+            $cells = [];
+            for ($x = min($xs) - $margin; $x < max($xs) + $margin; $x++) { for ($y = min($ys) - $margin; $y < max($ys) + $margin; $y++) { $cells[] = [$x, $y]; } }
+            return $cells;
+        };
+        $inVolume = static function (int $x, int $y, float $level) use ($maze, $world, $cell, $gx, $gy): bool {
+            [$wx, $wy] = $world($gx + ($x + 0.5) * $cell, $gy + ($y + 0.5) * $cell);
+            foreach ($maze['boxes'] as $box) { if (LabyrinthInBox([$wx, $wy, $maze['z'] + $level + 250], $box, [0, 0, 0])) { return true; } }
+            return false;
+        };
+        $isFloor = static fn(array $level): bool => count($level['walls']) >= 6 || count($level['tiles']) >= 6;
+        $open = false; $lowest = null;
+        foreach ($levels as $k => $level) {
+            if (!$isFloor($byLevel[$k])) { continue; }
+            if ($lowest === null) { $lowest = $k; continue; }
+            if (count($byLevel[$k]['walls']) < 6) { continue; }
+            $air = 0;
+            foreach ($extent($byLevel[$k]['walls'], 2) as [$x, $y]) { if (!isset($byLevel[$k]['tiles']["$x,$y"]) && $inVolume($x, $y, $level)) { $air++; } }
+            $open = $open || $air > LABYRINTH_BAKE_OPEN_CELLS;
+        }
         $floors = [];
         foreach ($levels as $k => $level) {
-            if (count($byLevel[$k]['walls']) < 6) { continue; }
-            $floor = ['z' => round($maze['z'] + $level, 1), 'walls' => [], 'holes' => [], 'marks' => []];
-            $cells = [];
+            if (!$isFloor($byLevel[$k])) { continue; }
+            $tiles = $byLevel[$k]['tiles'];
+            // The lowest level of a walled maze may stand on ground that isn't tiles: its whole extent is floor.
+            if ($k === $lowest && !$open && $byLevel[$k]['walls'] !== []) {
+                foreach ($extent($byLevel[$k]['walls'], 0) as [$x, $y]) { if ($inVolume($x, $y, $level)) { $tiles["$x,$y"] = true; } }
+            }
+            if ($tiles === []) { continue; }
+            $floor = ['z' => round($maze['z'] + $level, 1), 'walls' => [], 'cells' => [], 'marks' => []];
             foreach ($byLevel[$k]['walls'] as $w) {
                 [$ax, $ay] = $world($w['a'][0], $w['a'][1]); [$bx, $by] = $world($w['b'][0], $w['b'][1]);
                 $floor['walls'][] = [round($ax, 1), round($ay, 1), round($bx, 1), round($by, 1), $w['kind']];
-                foreach ([$w['a'], $w['b']] as $p) { $cells[] = [(int)floor(($p[0] - $gx) / $cell), (int)floor(($p[1] - $gy) / $cell)]; }
             }
-            if ($floors !== []) {
-                $xs = array_column($cells, 0); $ys = array_column($cells, 1);
-                for ($x = min($xs) - 2; $x <= max($xs) + 2; $x++) {
-                    for ($y = min($ys) - 2; $y <= max($ys) + 2; $y++) {
-                        if (isset($byLevel[$k]['tiles']["$x,$y"])) { continue; }
-                        [$wx, $wy] = $world($gx + ($x + 0.5) * $cell, $gy + ($y + 0.5) * $cell);
-                        foreach ($maze['boxes'] as $box) {
-                            if (LabyrinthInBox([$wx, $wy, $maze['z'] + $level + 250], $box, [0, 0, 0])) { $floor['holes'][] = [round($wx, 1), round($wy, 1)]; break; }
-                        }
-                    }
+            // Floor cells as strips along the maze's X axis: [centre x, centre y, cells long].
+            $rows = [];
+            foreach (array_keys($tiles) as $key) { [$x, $y] = array_map('intval', explode(',', (string)$key)); $rows[$y][] = $x; }
+            ksort($rows);
+            foreach ($rows as $y => $xs) {
+                sort($xs);
+                $start = $prev = $xs[0];
+                foreach ([...array_slice($xs, 1), null] as $x) {
+                    if ($x !== null && $x === $prev + 1) { $prev = $x; continue; }
+                    [$wx, $wy] = $world($gx + ($start + $prev + 1) / 2 * $cell, $gy + ($y + 0.5) * $cell);
+                    $floor['cells'][] = [round($wx, 1), round($wy, 1), $prev - $start + 1];
+                    $start = $prev = $x;
                 }
             }
             $floors[] = $floor;
         }
-        if ($floors === []) { $skipped[$maze['name']] = 'no floor with at least six walls'; continue; }
-        $holes = max(array_map(static fn(array $floor): int => count($floor['holes']), $floors));
-        if ($holes > RADAR_LABYRINTH_HOLES) { $skipped[$maze['name']] = "open floors ($holes untiled cells on one floor)"; continue; }
-        // Jump pads inside this maze: '^' on the floor they stand on; 'v' on the hole right above, if any.
+        if ($floors === []) { $skipped[$maze['name']] = 'no floor with walls or tiles'; continue; }
+        // Jump pads inside this maze: '^' on the floor they stand on.
         foreach ($dump['pads'] ?? [] as $pad) {
             $inside = false;
             foreach ($maze['boxes'] as $box) { if (LabyrinthInBox($pad, $box)) { $inside = true; break; } }
             if (!$inside) { continue; }
             $on = null;
             foreach ($floors as $k => $floor) { if ($floor['z'] <= $pad[2] + 60) { $on = $k; } }
-            if ($on === null) { continue; }
-            $floors[$on]['marks'][] = [(float)$pad[0], (float)$pad[1], 1];
-            if (isset($floors[$on + 1])) {
-                foreach ($floors[$on + 1]['holes'] as [$hx, $hy]) {
-                    if (hypot($hx - $pad[0], $hy - $pad[1]) <= $cell / 2) { $floors[$on + 1]['marks'][] = [$hx, $hy, 2]; break; }
-                }
-            }
+            if ($on !== null) { $floors[$on]['marks'][] = [(float)$pad[0], (float)$pad[1], 1]; }
         }
         // Identify the catalogue puzzle by position (handmade actors sit exactly on their records).
         $pid = 0;
         foreach ($markers as $id => $marker) {
             if (($marker['ptype'] ?? '') === 'mirrorMaze' && abs($marker['x'] - $maze['x']) < 5 && abs($marker['y'] - $maze['y']) < 5 && abs($marker['z'] - $maze['z']) < 5) { $pid = (int)$id; }
         }
-        $layouts[] = ['pid' => $pid, 'name' => $maze['name'], 'x' => $maze['x'], 'y' => $maze['y'], 'z' => $maze['z'], 'yaw' => $maze['yaw'], 'cell' => $cell,
+        $layouts[] = ['pid' => $pid, 'name' => $maze['name'], 'x' => $maze['x'], 'y' => $maze['y'], 'z' => $maze['z'], 'yaw' => $degrees, 'cell' => $cell,
             'boxes' => $maze['boxes'], 'floors' => $floors];
     }
     usort($layouts, static fn(array $a, array $b): int => [$a['pid'], $a['name']] <=> [$b['pid'], $b['name']]);

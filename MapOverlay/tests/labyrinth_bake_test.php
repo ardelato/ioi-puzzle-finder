@@ -31,13 +31,14 @@ $tile = static function (float $lx, float $ly, float $top) use (&$tokens, &$piec
     $tokens[] = sprintf('I%d,%d,%d,0,500,0,-500,0,0,0,0,10', $wx, $wy, $top);
     $pieces++;
 };
-// Floor 1 (z 1000): a 2 x 2 room, 8 boundary walls (6 glass, 2 solid), tiled.
+// Floor 1 (z 1000): a 2 x 2 room, 8 boundary walls (6 glass, 2 solid), tiled but for cell (0, 0),
+// which stands on ground that isn't a tile.
 foreach ([0, 1] as $c) {
     $wall($c * 500 + 250, 0, true, 1000, 'M_MirrorMaze_Glass_01');
     $wall($c * 500 + 250, 1000, true, 1000, $c === 0 ? 'MI_MirrorMaze_Wall_05' : 'M_MirrorMaze_Glass_01');
     $wall(0, $c * 500 + 250, false, 1000, 'M_MirrorMaze_Glass_01');
     $wall(1000, $c * 500 + 250, false, 1000, $c === 0 ? 'MI_MirrorMaze_Wall_Color1' : 'M_MirrorMaze_Glass_01');
-    foreach ([0, 1] as $r) { $tile($c * 500 + 250, $r * 500 + 250, 1000); }
+    foreach ([0, 1] as $r) { if ($c !== 0 || $r !== 0) { $tile($c * 500 + 250, $r * 500 + 250, 1000); } }
 }
 // Floor 2 (z 1500): same room, one tile missing at local cell (1, 1): a drop.
 foreach ([0, 1] as $c) {
@@ -71,44 +72,81 @@ LabyrinthBakeAssert(count($layout['floors']) === 2, 'two floors; the one-cell sh
 LabyrinthBakeAssert(abs($lower['z'] - 1000) < 1 && abs($upper['z'] - 1500) < 1, 'floor heights');
 LabyrinthBakeAssert(count($lower['walls']) === 8 && count($upper['walls']) === 8, 'eight walls per floor; the outside cube is excluded');
 LabyrinthBakeAssert(array_sum(array_column($lower['walls'], 4)) === 2, 'solid walls by material, glass otherwise');
-LabyrinthBakeAssert($lower['holes'] === [], 'the lowest floor never has holes');
-LabyrinthBakeAssert(count($upper['holes']) === 1, 'one drop on the upper floor');
-[$hx, $hy] = $upper['holes'][0];
-[$ex, $ey] = $world(750, 750);
-LabyrinthBakeAssert(abs($hx - $ex) < 1 && abs($hy - $ey) < 1, 'drop at the missing tile cell centre, in world space');
+// Floor cells come as strips along the maze's X axis: [centre x, centre y, cells long].
+$strips = static function (array $floor) use ($world): array {
+    $found = [];
+    foreach ($floor['cells'] as [$x, $y, $long]) {
+        foreach ([[500, 250, 2], [500, 750, 2], [250, 250, 1], [250, 750, 1], [750, 250, 1], [750, 750, 1]] as [$lx, $ly, $cells]) {
+            [$ex, $ey] = $world($lx, $ly);
+            if ($long === $cells && abs($x - $ex) < 1 && abs($y - $ey) < 1) { $found[] = "$lx,$ly,$cells"; }
+        }
+    }
+    sort($found);
+    return $found;
+};
+LabyrinthBakeAssert($strips($lower) === ['500,250,2', '500,750,2'] && count($lower['cells']) === 2, 'the lowest floor of a walled maze is floor throughout, untiled ground included');
+LabyrinthBakeAssert($strips($upper) === ['250,750,1', '500,250,2'] && count($upper['cells']) === 2, 'an upper floor is its tiles; the missing tile is a drop');
 LabyrinthBakeAssert(count($dump['pads']) === 2, 'jump pads transported');
 LabyrinthBakeAssert(count($lower['marks']) === 1 && $lower['marks'][0][2] === 1, 'up marker on the pad\'s floor');
 LabyrinthBakeAssert(abs($lower['marks'][0][0] - $px) < 1 && abs($lower['marks'][0][1] - $py) < 1, 'up marker at the pad');
-LabyrinthBakeAssert(count($upper['marks']) === 1 && $upper['marks'][0][2] === 2, 'down marker on the hole above the pad');
+LabyrinthBakeAssert($upper['marks'] === [], 'no marker on the floor above the pad');
 $w = $lower['walls'][0];
 LabyrinthBakeAssert(abs(hypot($w[2] - $w[0], $w[3] - $w[1]) - 500) < 1, 'walls are one cell long');
 // Radar tables flatten the layout consistently.
 $tables = RadarLabyrinthTables($layouts);
-LabyrinthBakeAssert($tables['MazeFloorStart'] === [0] && $tables['MazeFloorEnd'] === [2] && count($tables['WallAX']) === 16 && count($tables['HoleX']) === 1, 'radar tables');
-LabyrinthBakeAssert($tables['FloorWallStart'] === [0, 8] && $tables['FloorHoleStart'] === [0, 0] && $tables['FloorHoleEnd'] === [0, 1], 'radar table ranges');
-LabyrinthBakeAssert($tables['FloorMarkStart'] === [0, 1] && $tables['FloorMarkEnd'] === [1, 2] && $tables['MarkKind'] === [1, 2], 'radar marker tables');
+LabyrinthBakeAssert($tables['MazeFloorStart'] === [0] && $tables['MazeFloorEnd'] === [2] && count($tables['WallAX']) === 16 && count($tables['TileX']) === 4 && $tables['TileLen'] === [2, 2, 2, 1], 'radar tables');
+LabyrinthBakeAssert($tables['FloorWallStart'] === [0, 8] && $tables['FloorTileStart'] === [0, 2] && $tables['FloorTileEnd'] === [2, 4], 'radar table ranges');
+LabyrinthBakeAssert($tables['FloorMarkStart'] === [0, 1] && $tables['FloorMarkEnd'] === [1, 1] && $tables['MarkKind'] === [1], 'radar marker tables');
+// The view circle of a floor: the room's centre, its half-diagonal and the margin.
+[$ex, $ey] = $world(500, 500);
+LabyrinthBakeAssert(abs($tables['FloorCX'][0] - $ex) < 1 && abs($tables['FloorCY'][0] - $ey) < 1 && abs($tables['FloorFit'][0] - (750 + RADAR_LABYRINTH_FIT_MARGIN)) < 1, 'radar view circle');
 
-// Mazes that cannot be drawn as walled floors are left out and named, never drawn wrong.
+// A maze without volumes is left out and named. A maze of open walkways is drawn from its tiles alone.
 $open = ['ready=1', 'tries=0', 'mazes=2', 'MBP_HandmadeMirrorMaze_NoVolumes,50000,0,1000,0', 'MBP_HandmadeMirrorMaze_Open,0,0,1000,0', 'B5000,5000,1750,0,5000,5000,1000'];
 $openPieces = 0;
 foreach ([1000, 1500] as $bottom) {
-    // Six scattered walls per level and no floor tiles at all: walkways in a hall, not rooms.
+    // Six scattered walls and a three-tile walkway per level: walkways in a hall, not rooms.
     for ($c = 0; $c < 6; $c++) {
         $open[] = 'Ccube^M_MirrorMaze_Glass_01';
         $open[] = sprintf('I%d,%d,%d,500,0,0,0,10,0,0,0,500', $c * 500 + 250, $c * 1000, $bottom + 250);
+        $openPieces++;
+    }
+    foreach ([0, 1, 2] as $c) {
+        $open[] = 'Ccube^M_MirrorMaze_Floor';
+        $open[] = sprintf('I%d,%d,%d,0,500,0,-500,0,0,0,0,10', $c * 500 + 250, 250, $bottom);
         $openPieces++;
     }
 }
 array_push($open, 'cubes=' . $openPieces, 'pads=0', 'end=1');
 $skipped = [];
 $none = BuildLabyrinthLayouts(ParseLabyrinthBakeLog('LoadMap: ' . LABYRINTH_BAKE_DONE_MAP . '?bake=' . implode(';', $open) . "\n"), [], $skipped);
-LabyrinthBakeAssert($none === [], 'a maze without volumes and a maze of open floors are not drawn');
-LabyrinthBakeAssert(($skipped['BP_HandmadeMirrorMaze_NoVolumes'] ?? '') === 'no bounding volumes', 'a maze without volumes is named');
-LabyrinthBakeAssert(str_starts_with($skipped['BP_HandmadeMirrorMaze_Open'] ?? '', 'open floors'), 'a maze of open floors is named');
+LabyrinthBakeAssert($skipped === ['BP_HandmadeMirrorMaze_NoVolumes' => 'no bounding volumes'], 'a maze without volumes is named');
+LabyrinthBakeAssert(count($none) === 1 && count($none[0]['floors']) === 2, 'a maze of open walkways is drawn');
+foreach ($none[0]['floors'] as $floor) {
+    LabyrinthBakeAssert(count($floor['cells']) === 1 && $floor['cells'][0][2] === 3, 'an open maze has only its tiles as floor, on the lowest level too');
+    LabyrinthBakeAssert(count($floor['walls']) === 6, 'an open maze keeps every wall, also those over open air');
+}
 $skipped = [];
 BuildLabyrinthLayouts($dump, [], $skipped);
 LabyrinthBakeAssert($skipped === [], 'a walled, tiled maze is not skipped');
 LabyrinthBakeAssert(array_keys(LABYRINTH_BAKE_LEVELS) === ['pyramid', 'tutorial', 'deluxe', 'redwood'] && !in_array([], LABYRINTH_BAKE_LEVELS, true), 'every level set names its levels');
+
+// The dump carries a maze's yaw in whole degrees; the bake takes the exact one from the walls, so the
+// floor cells stay on the walls. A six-cell corridor turned 30.4 degrees, dumped as 30.
+$turned = ['ready=1', 'tries=0', 'mazes=1', 'MBP_HandmadeMirrorMaze_Turned,0,0,1000,30', 'B0,0,1250,30,6000,6000,500'];
+[$tc, $ts] = [cos(deg2rad(30.4)), sin(deg2rad(30.4))];
+foreach ([0, 500] as $ly) {
+    for ($c = 0; $c < 6; $c++) {
+        $lx = $c * 500 + 250;
+        $turned[] = 'Ccube^M_MirrorMaze_Glass_01';
+        $turned[] = sprintf('I%d,%d,1250,%d,%d,0,%d,%d,0,0,0,500', round($lx * $tc - $ly * $ts), round($lx * $ts + $ly * $tc), round(500 * $tc), round(500 * $ts), round(-10 * $ts), round(10 * $tc));
+    }
+}
+array_push($turned, 'cubes=12', 'pads=0', 'end=1');
+$turnedLayout = BuildLabyrinthLayouts(ParseLabyrinthBakeLog('LoadMap: ' . LABYRINTH_BAKE_DONE_MAP . '?bake=' . implode(';', $turned) . "\n"))[0];
+LabyrinthBakeAssert(abs($turnedLayout['yaw'] - 30.4) < 0.05, 'the exact yaw comes from the walls');
+[$sx, $sy, $long] = $turnedLayout['floors'][0]['cells'][0];
+LabyrinthBakeAssert(count($turnedLayout['floors'][0]['cells']) === 1 && $long === 6 && abs($sx - (1500 * $tc - 250 * $ts)) < 3 && abs($sy - (1500 * $ts + 250 * $tc)) < 3, 'floor cells sit between the turned walls');
 
 // Transport failures are reported, never silently baked.
 foreach (['end=1' => 'end=0', 'cubes=' . $pieces => 'cubes=' . ($pieces + 1), 'ready=1' => 'ready=0', 'pads=2' => 'pads=3'] as $from => $to) {
@@ -119,4 +157,4 @@ foreach (['end=1' => 'end=0', 'cubes=' . $pieces => 'cubes=' . ($pieces + 1), 'r
 $failed = false;
 try { ParseLabyrinthBakeLog('no bake here'); } catch (RuntimeException) { $failed = true; }
 LabyrinthBakeAssert($failed, 'rejects a log without the done map');
-echo "Labyrinth bake transport, ownership, floor, wall-kind, hole, jump-pad marker, skipped-maze and radar table checks passed.\n";
+echo "Labyrinth bake transport, ownership, floor, wall-kind, floor-cell, jump-pad marker, skipped-maze and radar table checks passed.\n";
