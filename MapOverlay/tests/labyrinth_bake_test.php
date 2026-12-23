@@ -57,7 +57,7 @@ $tokens[] = sprintf('P%d,%d,%d', $px, $py, 1015);
 $tokens[] = 'P30000,30000,1015';
 // A cube far outside the volume belongs to no maze; a non-cube mesh is never a piece.
 $tokens[] = 'Ccube^M_MirrorMaze_Glass_01'; $tokens[] = 'I30000,30000,1250,500,0,0,0,10,0,0,0,500'; $pieces++;
-$tokens[] = 'cubes=' . $pieces; $tokens[] = 'pads=2'; $tokens[] = 'end=1';
+$tokens[] = 'cubes=' . $pieces; $tokens[] = 'pads=2'; $tokens[] = 'ground=0'; $tokens[] = 'end=1';
 $log = "[0]LogLoad: LoadMap: " . LABYRINTH_BAKE_DONE_MAP . "??game=/Script/Engine.GameModeBase?bake=level0=1;" . implode(';', $tokens) . "\n";
 
 $dump = ParseLabyrinthBakeLog($log);
@@ -117,13 +117,18 @@ foreach ([1000, 1500] as $bottom) {
         $openPieces++;
     }
 }
-array_push($open, 'cubes=' . $openPieces, 'pads=0', 'end=1');
+// Ground traces through the volume (lattice 125 + 250 i, heights above 600). The cell next to the
+// walkway has stone under three of its four traces on the lower level and one hit at the upper level.
+// Two cells on, one trace of four met stone and the rest fell through: columns the dump leaves out.
+array_push($open, 'G100000,0', 'g6,0,400', 'g6,1,410', 'g7,0,395', 'g7,1,900', 'g10,0,400');
+array_push($open, 'cubes=' . $openPieces, 'pads=0', 'ground=5', 'end=1');
 $skipped = [];
 $none = BuildLabyrinthLayouts(ParseLabyrinthBakeLog('LoadMap: ' . LABYRINTH_BAKE_DONE_MAP . '?bake=' . implode(';', $open) . "\n"), [], $skipped);
 LabyrinthBakeAssert($skipped === ['BP_HandmadeMirrorMaze_NoVolumes' => 'no bounding volumes'], 'a maze without volumes is named');
 LabyrinthBakeAssert(count($none) === 1 && count($none[0]['floors']) === 2, 'a maze of open walkways is drawn');
+LabyrinthBakeAssert($none[0]['floors'][0]['cells'][0][2] === 4 && $none[0]['floors'][1]['cells'][0][2] === 3, 'traced ground under at least half of a cell makes it floor, on that level only; one hit among traces through open air does not');
 foreach ($none[0]['floors'] as $floor) {
-    LabyrinthBakeAssert(count($floor['cells']) === 1 && $floor['cells'][0][2] === 3, 'an open maze has only its tiles as floor, on the lowest level too');
+    LabyrinthBakeAssert(count($floor['cells']) === 1, 'an open maze has only its tiles and traced ground as floor, on the lowest level too');
     LabyrinthBakeAssert(count($floor['walls']) === 6, 'an open maze keeps every wall, also those over open air');
 }
 $skipped = [];
@@ -142,14 +147,14 @@ foreach ([0, 500] as $ly) {
         $turned[] = sprintf('I%d,%d,1250,%d,%d,0,%d,%d,0,0,0,500', round($lx * $tc - $ly * $ts), round($lx * $ts + $ly * $tc), round(500 * $tc), round(500 * $ts), round(-10 * $ts), round(10 * $tc));
     }
 }
-array_push($turned, 'cubes=12', 'pads=0', 'end=1');
+array_push($turned, 'cubes=12', 'pads=0', 'ground=0', 'end=1');
 $turnedLayout = BuildLabyrinthLayouts(ParseLabyrinthBakeLog('LoadMap: ' . LABYRINTH_BAKE_DONE_MAP . '?bake=' . implode(';', $turned) . "\n"))[0];
 LabyrinthBakeAssert(abs($turnedLayout['yaw'] - 30.4) < 0.05, 'the exact yaw comes from the walls');
 [$sx, $sy, $long] = $turnedLayout['floors'][0]['cells'][0];
 LabyrinthBakeAssert(count($turnedLayout['floors'][0]['cells']) === 1 && $long === 6 && abs($sx - (1500 * $tc - 250 * $ts)) < 3 && abs($sy - (1500 * $ts + 250 * $tc)) < 3, 'floor cells sit between the turned walls');
 
 // Transport failures are reported, never silently baked.
-foreach (['end=1' => 'end=0', 'cubes=' . $pieces => 'cubes=' . ($pieces + 1), 'ready=1' => 'ready=0', 'pads=2' => 'pads=3'] as $from => $to) {
+foreach (['end=1' => 'end=0', 'cubes=' . $pieces => 'cubes=' . ($pieces + 1), 'ready=1' => 'ready=0', 'pads=2' => 'pads=3', 'ground=0' => 'ground=1'] as $from => $to) {
     $failed = false;
     try { ParseLabyrinthBakeLog(str_replace($from, $to, $log)); } catch (RuntimeException) { $failed = true; }
     LabyrinthBakeAssert($failed, 'rejects a dump with ' . $to);
