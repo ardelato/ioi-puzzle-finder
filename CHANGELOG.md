@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The map panel covers less of the map, most of all on a 1920x1080 screen,
+  where it ran into the quest tracker. Its **Legend**, **Puzzles** and
+  **Compass** tabs now sit along its bottom edge, the panel is only as tall
+  as the open tab needs, and the gold tab on its top edge folds it down to
+  the three tab names. Click a name to open that tab again. Folded or open,
+  it comes back the way you left it.
 - The compass fills in sooner with many types ticked. After **All**, or a
   few big categories, it used to show nothing new until it had searched
   every ticked type around you, which took from several seconds to over

@@ -263,9 +263,11 @@ function FilterRadarPublishCode(int $owner, int $function, array $native, array 
         FilterExpr('LetBool', ['VariableExpression' => $local('RadarEnabled'), 'AssignmentExpression' => FilterVariable($owner, 'SSOverlayRadarEnabled', true)]),
         FilterExpr('LetBool', ['VariableExpression' => $local('RadarHideDone'), 'AssignmentExpression' => FilterVariable($owner, 'SSOverlayView_hideDone', true)]),
         FilterExpr('LetBool', ['VariableExpression' => $local('RadarHideLandmarks'), 'AssignmentExpression' => FilterVariable($owner, 'SSOverlayView_hideLandmarks', true)]),
+        FilterExpr('LetBool', ['VariableExpression' => $local('RadarMenuFolded'), 'AssignmentExpression' => FilterVariable($owner, 'SSOverlayMenuFolded', true)]),
         $assign('RadarZoomIndex', 'SSOverlayRadarZoomIndex'), $assign('RadarSizeIndex', 'SSOverlayRadarSizeIndex'),
         FilterRadarMethod($owner, 'SSRadarSetHideDone', [$local('RadarHideDone')]),
         FilterRadarMethod($owner, 'SSRadarSetHideLandmarks', [$local('RadarHideLandmarks')]),
+        FilterRadarMethod($owner, 'SSRadarSetMenuFolded', [$local('RadarMenuFolded')]),
         FilterRadarMethod($owner, 'SSRadarSetView', [$local('RadarZoomIndex'), $local('RadarSizeIndex')]),
         FilterRadarMethod($owner, 'SSRadarSetSelection', [$local('RadarSelectedMask'), $local('RadarIncludeSites'), $local('RadarEnabled')]),
         ['label' => 'Done'], ...FilterReturn(),
@@ -532,6 +534,11 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $class->LoadedProperties[] = $zoneLabel;
     $class->LoadedProperties[] = FilterField($boolTemplate, 'SSOverlayMapBlocked');
     $default->Data[] = OverlayProperty('Bool', 'SSOverlayMapBlocked', 0);
+    // The legend box folded down to its tab strip, and the tab it opens on again.
+    $class->LoadedProperties[] = FilterField($boolTemplate, 'SSOverlayMenuFolded');
+    $default->Data[] = OverlayProperty('Bool', 'SSOverlayMenuFolded', 0);
+    $class->LoadedProperties[] = FilterField($intTemplate, 'SSOverlayMenuTab');
+    $default->Data[] = OverlayProperty('Int', 'SSOverlayMenuTab', 0);
     $class->LoadedProperties[] = FilterField($intTemplate, 'SSOverlayCountRevision');
     $default->Data[] = OverlayProperty('Int', 'SSOverlayCountRevision', -1);
     foreach (['SSOverlayRadarZoomIndex', 'SSOverlayRadarSizeIndex'] as $name) {
@@ -572,6 +579,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $asset->Exports[] = FilterFunction($functionTemplate, $publishRadarIndex, $classIndex, 'SSOverlayPublishRadar', [
         FilterField($intTemplate, 'RadarSelectedMask'), FilterField($boolTemplate, 'RadarIncludeSites'), FilterField($boolTemplate, 'RadarEnabled'),
         FilterField($intTemplate, 'RadarZoomIndex'), FilterField($intTemplate, 'RadarSizeIndex'), FilterField($boolTemplate, 'RadarHideDone'), FilterField($boolTemplate, 'RadarHideLandmarks'),
+        FilterField($boolTemplate, 'RadarMenuFolded'),
     ], FilterRadarPublishCode($classIndex, $publishRadarIndex, $native, $typeFilters));
     foreach (['SSOverlaySyncRadarView' => $syncRadarIndex, 'SSOverlayPublishRadar' => $publishRadarIndex] as $name => $index) {
         $class->FuncMap[] = [$name, $index];
@@ -717,6 +725,8 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         }
     };
     $setEdges($backgroundSlot, $frame);
+    // Each menu state has its own frame (below), with a copy of this art; the original stays hidden.
+    $asset->Exports[$byName['Border_76'] - 1]->Data[] = FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed');
     // The legend's bottom ornament (Image_2) follows the deeper frame.
     $ornamentSlot = $asset->Exports[$slotOf($asset->Exports[$byName['Image_2'] - 1]) - 1];
     if ($ornamentSlot->OuterIndex !== $legendIndex) { throw new RuntimeException('Expected the legend ornament inside Legend_Panel.'); }
@@ -746,10 +756,10 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         throw new RuntimeException('Expected the zone overview inside ScaleBox_3.');
     }
     $variable('VerticalBox_100', 'VerticalBox');
-    $legendSlot = static function (string $name, int $content, array $offsets, float $anchorBottom) use ($asset, $appendWidget, $legendIndex, $legend, $margin): int {
+    $legendSlot = static function (string $name, int $content, array $offsets, float $anchorBottom, float $anchorTop = 0) use ($asset, $appendWidget, $legendIndex, $legend, $margin): int {
         $slot = $appendWidget('CanvasPanelSlot', $name, $legendIndex, [
             FilterStruct('LayoutData', 'AnchorData', [$margin('Offsets', $offsets['Left'], $offsets['Top'], $offsets['Right'], $offsets['Bottom']),
-                FilterStruct('Anchors', 'Anchors', [FilterVector('Minimum', 0, 0), FilterVector('Maximum', 1, $anchorBottom)]), FilterVector('Alignment', 0, 0)]),
+                FilterStruct('Anchors', 'Anchors', [FilterVector('Minimum', 0, $anchorTop), FilterVector('Maximum', 1, $anchorBottom)]), FilterVector('Alignment', 0, 0)]),
             OverlayProperty('Int', 'ZOrder', 10), OverlayProperty('Object', 'Parent', $legendIndex), OverlayProperty('Object', 'Content', $content),
         ]);
         $asset->Exports[$content - 1]->Data[] = OverlayProperty('Object', 'Slot', $slot);
@@ -758,17 +768,81 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         return $slot;
     };
 
-    $backgroundOffsets = $frame;
-    $backdrop = $appendWidget('Border', 'SSOverlayBackdrop', $treeIndex, [OverlayProperty('Bool', 'bIsVariable', 1), $color('BrushColor', 0.018, 0.04, 0.05, 0.9)]);
-    // One size for every tab (no jump when switching).
-    $backdropSlot = $legendSlot('SSOverlayBackdropSlot', $backdrop, $frame, 1);
-    foreach ($legend->Data as $field) {
-        if ($field->Name === 'Slots') { $last = array_pop($field->Value); array_unshift($field->Value, $last); }
+    // The tab strip sits along the box's bottom edge, which never moves. The box opens upward
+    // only as far as the open tab needs, and folds down to the strip alone, so on a 1920x1080
+    // screen it stays clear of the quest tracker above it. Each state (a tab, or folded) has its
+    // own frame: the solid backdrop, a copy of the game's legend art and the fold tab on its top
+    // edge. Switching state shows one frame and hides the others; nothing is resized at runtime.
+    $stripHeight = 42.0;
+    // Legend_Panel is a fixed-size box hung from one anchor point: its slot's Bottom offset is its height.
+    $panelHeight = null;
+    foreach ($legendRootSlot->Data as $field) {
+        if ($field->Name !== 'LayoutData') { continue; }
+        foreach ($field->Value as $part) { if ($part->Name === 'Offsets') { foreach ($part->Value as $edge) { if ($edge->Name === 'Bottom') { $panelHeight = (float)$edge->Value; } } } }
     }
-    foreach ($asset->Exports[$backdropSlot - 1]->Data as $field) { if ($field->Name === 'ZOrder') { $field->Value = 0; } }
-    $variable('SSOverlayBackdrop', 'Border');
-    // Our content spans the full backdrop width (the game's own list sits further in).
-    $contentArea = ['Left' => $frame['Left'] + 16, 'Top' => $items['Top'], 'Right' => $frame['Right'] + 16, 'Bottom' => $frame['Bottom'] + 12];
+    if ($panelHeight === null || $panelHeight <= 0) { throw new RuntimeException('Expected Legend_Panel to have a fixed height.'); }
+    $contentGap = 12.0;
+    $legendLineHeight = 40.0;
+    // Heights of each tab's content: the game's legend lines, the Puzzles list as it was, and
+    // the Compass settings without the empty space under them.
+    $contentHeights = ['Legend' => count($legendSlots->Value) * $legendLineHeight + 4, 'Puzzles' => $panelHeight - $items['Top'] - ($frame['Bottom'] + 12), 'Radar' => 364.0];
+    $frameTops = ['Folded' => $panelHeight - $frame['Bottom'] - $stripHeight - 4];
+    // The legend rows carry their own padding, so the tallest box gets a smaller gap above them:
+    // that keeps its fold tab off the quest tracker on a 1920x1080 screen.
+    $legendGap = 4.0;
+    foreach ($contentHeights as $state => $height) { $frameTops[$state] = $panelHeight - $frame['Bottom'] - $stripHeight - $height - ($state === 'Legend' ? $legendGap : $contentGap); }
+    $artTemplate = $asset->Exports[$byName['Border_76'] - 1];
+    $hudTexture = static function (string $name) use ($asset): int {
+        $package = OverlayImport($asset, '/Game/ASophia/UI/HUD/Markers/Textures/' . $name, 0, '/Script/CoreUObject', 'Package');
+        return OverlayImport($asset, $name, $package, '/Script/Engine', 'Texture2D');
+    };
+    // A Button's own brushes draw as a nine-slice box, which loses the arrow: draw the tab as a plain image.
+    $foldBrush = static fn(string $name, int $texture, float $tint): object => FilterStruct($name, 'SlateBrush', [FilterVector('ImageSize', 96, 24), OverlayProperty('Object', 'ResourceObject', $texture), FilterEnum('DrawAs', 'ESlateBrushDrawType', 'Image'),
+        FilterStruct('TintColor', 'SlateColor', [$color('SpecifiedColor', $tint, $tint, $tint, 1)])]);
+    $frameSlots = [];
+    foreach ($frameTops as $state => $top) {
+        $group = $appendWidget('CanvasPanel', 'SSOverlayFrame' . $state, $treeIndex, [OverlayProperty('Bool', 'bIsVariable', 1),
+            FilterEnum('Visibility', 'ESlateVisibility', $state === 'Legend' ? 'SelfHitTestInvisible' : 'Collapsed')]);
+        $groupSlots = [];
+        $inGroup = static function (string $name, int $content, array $layout, int $zOrder) use ($asset, $appendWidget, $group, &$groupSlots): void {
+            $slot = $appendWidget('CanvasPanelSlot', $name, $group, [FilterStruct('LayoutData', 'AnchorData', $layout),
+                OverlayProperty('Int', 'ZOrder', $zOrder), OverlayProperty('Object', 'Parent', $group), OverlayProperty('Object', 'Content', $content)]);
+            $asset->Exports[$content - 1]->Data[] = OverlayProperty('Object', 'Slot', $slot);
+            $groupSlots[] = $slot;
+        };
+        $fill = static fn(): array => [$margin('Offsets', 0, 0, 0, 0), FilterStruct('Anchors', 'Anchors', [FilterVector('Minimum', 0, 0), FilterVector('Maximum', 1, 1)]), FilterVector('Alignment', 0, 0)];
+        $backdrop = $appendWidget('Border', 'SSOverlayBackdrop' . $state, $treeIndex, [OverlayProperty('Bool', 'bIsVariable', 1), $color('BrushColor', 0.018, 0.04, 0.05, 0.9)]);
+        $inGroup('SSOverlayBackdrop' . $state . 'Slot', $backdrop, $fill(), 0);
+        $variable('SSOverlayBackdrop' . $state, 'Border');
+        $art = $appendWidget('Border', 'SSOverlayFrameArt' . $state, $treeIndex,
+            unserialize(serialize(array_values(array_filter($artTemplate->Data, static fn(object $field): bool => !in_array($field->Name, ['Slot', 'Visibility', 'bIsVariable'], true))))));
+        $asset->Exports[$art - 1]->Data[] = FilterEnum('Visibility', 'ESlateVisibility', 'HitTestInvisible');
+        $inGroup('SSOverlayFrameArt' . $state . 'Slot', $art, $fill(), 1);
+        // The fold tab: a gold plate on the middle of the top edge, like the game's own
+        // Expand / Collapse tab. Its arrow points where the box will go.
+        $texture = $hudTexture($state === 'Folded' ? 'SSFoldTUp' : 'SSFoldTDn');
+        $fold = $appendWidget('Button', 'SSOverlayFold' . $state, $treeIndex, [OverlayProperty('Bool', 'bIsVariable', 1),
+            FilterStruct('WidgetStyle', 'ButtonStyle', [$foldBrush('Normal', $texture, 0.85), $foldBrush('Hovered', $texture, 1), $foldBrush('Pressed', $texture, 0.7),
+                $margin('NormalPadding', 0, 0, 0, 0), $margin('PressedPadding', 0, 0, 0, 0)])]);
+        $inGroup('SSOverlayFold' . $state . 'Slot', $fold, [$margin('Offsets', 0, 0, 96, 24),
+            FilterStruct('Anchors', 'Anchors', [FilterVector('Minimum', 0.5, 0), FilterVector('Maximum', 0.5, 0)]), FilterVector('Alignment', 0.5, 0.5)], 2);
+        $variable('SSOverlayFold' . $state, 'Button');
+        $asset->Exports[$group - 1]->Data[] = FilterArray('Slots', $groupSlots);
+        $frameSlots[] = $legendSlot('SSOverlayFrame' . $state . 'Slot', $group, ['Left' => $frame['Left'], 'Top' => $top, 'Right' => $frame['Right'], 'Bottom' => $frame['Bottom']], 1);
+        $variable('SSOverlayFrame' . $state, 'CanvasPanel');
+    }
+    // The frames draw beneath the game's legend rows and our controls.
+    foreach ($legend->Data as $field) {
+        if ($field->Name === 'Slots') { $field->Value = [...array_splice($field->Value, -count($frameSlots)), ...$field->Value]; }
+    }
+    foreach ($frameSlots as $slot) {
+        foreach ($asset->Exports[$slot - 1]->Data as $field) { if ($field->Name === 'ZOrder') { $field->Value = 0; } }
+    }
+    // The game's own list starts under the Legend frame's top edge.
+    $setEdges($asset->Exports[$slotOf($legendItems) - 1], ['Top' => $frameTops['Legend'] + $legendGap]);
+    // Our content spans the full frame width (the game's own list sits further in), from under
+    // its frame's top edge down to the tab strip.
+    $contentArea = static fn(string $state): array => ['Left' => $frame['Left'] + 16, 'Top' => $frameTops[$state] + $contentGap, 'Right' => $frame['Right'] + 16, 'Bottom' => $frame['Bottom'] + $stripHeight];
     $panelIndex = $appendWidget('Border', 'SSOverlayPanel', $treeIndex);
     $layoutIndex = $appendWidget('VerticalBox', 'SSOverlayPuzzleLayout', $treeIndex, [FilterArray('Slots', [])]);
     $scrollIndex = $appendWidget('ScrollBox', 'SSOverlayScroll', $treeIndex);
@@ -778,7 +852,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $scrollSlot = $appendWidget('ScrollBoxSlot', 'SSOverlayScrollSlot', $scrollIndex, [OverlayProperty('Object', 'Parent', $scrollIndex), OverlayProperty('Object', 'Content', $listIndex)]);
     $asset->Exports[$panelIndex - 1]->Data = [FilterArray('Slots', [$borderSlot]), OverlayProperty('Bool', 'bIsVariable', 1), FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed'),
         $color('BrushColor', 0, 0, 0, 0), $margin('Padding', 0, 0, 0, 0)];
-    $legendSlot('SSOverlayPanelSlot', $panelIndex, $contentArea, 1);
+    $legendSlot('SSOverlayPanelSlot', $panelIndex, $contentArea('Puzzles'), 1);
     $tintBrush = static fn(string $name, float $r, float $g, float $b, float $a): object => FilterStruct($name, 'SlateBrush', [FilterStruct('TintColor', 'SlateColor', [$color('SpecifiedColor', $r, $g, $b, $a)])]);
     $asset->Exports[$scrollIndex - 1]->Data = [FilterArray('Slots', [$scrollSlot]),
         FilterEnum('ConsumeMouseWheel', 'EConsumeMouseWheel', 'Always'), FilterVector('ScrollbarThickness', 4, 4), $margin('ScrollbarPadding', 4, 0, 0, 0),
@@ -794,9 +868,10 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $asset->Exports[$radarPanelIndex - 1]->Data = [FilterArray('Slots', []), OverlayProperty('Object', 'Slot', $radarScrollSlot)];
     $asset->Exports[$radarScrollIndex - 1]->Data = [FilterArray('Slots', [$radarScrollSlot]), OverlayProperty('Bool', 'bIsVariable', 1), FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed'),
         ...unserialize(serialize(array_slice($asset->Exports[$scrollIndex - 1]->Data, 1)))];
-    $legendSlot('SSOverlayRadarPanelSlot', $radarScrollIndex, $contentArea, 1);
+    $legendSlot('SSOverlayRadarPanelSlot', $radarScrollIndex, $contentArea('Radar'), 1);
     $tabsIndex = $appendWidget('HorizontalBox', 'SSOverlayTabs', $treeIndex, [FilterArray('Slots', [])]);
-    $legendSlot('SSOverlayTabsSlot', $tabsIndex, ['Left' => $contentArea['Left'], 'Top' => $backgroundTop + 6, 'Right' => $contentArea['Right'], 'Bottom' => $tabHeight], 0);
+    // Anchored to Legend_Panel's bottom edge: Top is the strip's offset below it, Bottom its height.
+    $legendSlot('SSOverlayTabsSlot', $tabsIndex, ['Left' => $frame['Left'] + 16, 'Top' => -$frame['Bottom'] - $stripHeight + 4, 'Right' => $frame['Right'] + 16, 'Bottom' => $tabHeight], 1, 1);
     // Nothing in the legend box handled a click that missed a row, so it bubbled on to the map and
     // opened whatever icon sat underneath. Everything in Legend_Panel now sits in a canvas inside a
     // transparent Border filling it, whose mouse events OnInitialized binds to SSOverlayEatClick:
@@ -860,10 +935,6 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $asset->Exports[$content - 1]->Data[] = OverlayProperty('Object', 'Slot', $slot);
     };
     $rule = static fn(string $name): int => $appendWidget('Border', $name, $treeIndex, [$color('BrushColor', 0.86, 0.71, 0.39, 0.35), $margin('Padding', 0, 0.5, 0, 0.5)]);
-    $hudTexture = static function (string $name) use ($asset): int {
-        $package = OverlayImport($asset, '/Game/ASophia/UI/HUD/Markers/Textures/' . $name, 0, '/Script/CoreUObject', 'Package');
-        return OverlayImport($asset, $name, $package, '/Script/Engine', 'Texture2D');
-    };
     $boxBrush = static fn(string $name, string $texture): object => FilterStruct($name, 'SlateBrush', [FilterVector('ImageSize', 32, 32), OverlayProperty('Object', 'ResourceObject', $hudTexture($texture)),
         FilterEnum('DrawAs', 'ESlateBrushDrawType', 'Box'), $margin('Margin', 0.25, 0.25, 0.25, 0.25)]);
     $gameButton = static fn(): object => FilterStruct('WidgetStyle', 'ButtonStyle', [$boxBrush('Normal', 'SSButtonN'), $boxBrush('Hovered', 'SSButtonH'), $boxBrush('Pressed', 'SSButtonP'),
@@ -1013,7 +1084,14 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $variable($buttonName . '_Mark', 'Border');
     }
     $asset->Exports[$tabsIndex - 1]->Data[0] = FilterArray('Slots', $tabSlots);
-    foreach (array_keys($tabs) as $tab) {
+    // A frame shows as SelfHitTestInvisible (4): its backdrop and fold tab take the pointer, the frame itself doesn't.
+    // The open box covers all of Legend_Panel, whose click catcher stops clicks that miss a control.
+    // Folded, most of Legend_Panel is bare map again, so the catcher lets the pointer through
+    // there (4); the strip still blocks the map, through the hover guard in Tick.
+    $showFrame = static fn(string $state): array => [...array_map(static fn(string $other): object => $show('SSOverlayFrame' . $other, $other === $state ? 4 : 1), array_keys($frameTops)), $show('SSOverlayClickCatcher', $state === 'Folded' ? 4 : 0)];
+    $menuFolded = static fn(bool $on): object => FilterExpr('LetBool', ['VariableExpression' => FilterVariable($classIndex, 'SSOverlayMenuFolded', true), 'AssignmentExpression' => FilterExpr($on ? 'True' : 'False')]);
+    $showTabFunctions = [];
+    foreach (array_keys($tabs) as $tabNumber => $tab) {
         $code = [FilterCall($syncRadarIndex, [], 'LocalFinalFunction'), ...($tab === 'Radar' ? [FilterCall($showKeysIndex, [], 'LocalFinalFunction')] : [])];
         foreach ($tabPanels as $other => $panel) {
             // Visible keeps legend items and our controls interactive inside the
@@ -1021,9 +1099,31 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
             $code[] = $show($panel, $other === $tab ? 0 : 1);
             $code[] = $show('SSOverlayTab' . $other . '_Mark', $other === $tab ? 0 : 2);
         }
-        $addFunction('SSOverlayShowTab' . $tab, [], [...$code, ...FilterReturn()]);
+        // Clicking a tab's name also opens a folded menu, straight to that tab.
+        array_push($code, ...$showFrame($tab), ...[
+            FilterExpr('Let', ['Value' => FilterPointer($classIndex, 'SSOverlayMenuTab'), 'Variable' => FilterVariable($classIndex, 'SSOverlayMenuTab', true), 'Expression' => FilterExpr('IntConst', ['Value' => $tabNumber])]),
+            $menuFolded(false), FilterCall($publishRadarIndex, [], 'LocalFinalFunction')]);
+        $showTabFunctions[$tab] = $addFunction('SSOverlayShowTab' . $tab, [], [...$code, ...FilterReturn()]);
         $bindClick('SSOverlayTab' . $tab, 'SSOverlayShowTab' . $tab);
     }
+    // Folded, the menu is its tab strip alone: no tab is marked and no content shows.
+    $foldCode = [];
+    foreach ($tabPanels as $tab => $panel) { array_push($foldCode, $show($panel, 1), $show('SSOverlayTab' . $tab . '_Mark', 2)); }
+    $applyFoldIndex = $addFunction('SSOverlayApplyFold', [], [...$foldCode, ...$showFrame('Folded'), ...FilterReturn()]);
+    // The fold tab folds an open menu, and opens a folded one on the tab it had. The radar saves
+    // the folded state with the other settings.
+    $toggleFold = [FilterCall($syncRadarIndex, [], 'LocalFinalFunction'),
+        FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Fold', 'BooleanExpression' => FilterVariable($classIndex, 'SSOverlayMenuFolded', true)])];
+    foreach (array_keys($tabs) as $tabNumber => $tab) {
+        if ($tabNumber === 0) { continue; }
+        array_push($toggleFold,
+            FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'Not' . $tab, 'BooleanExpression' => FilterCall($native['EqualEqual_IntInt'], [FilterVariable($classIndex, 'SSOverlayMenuTab', true), FilterExpr('IntConst', ['Value' => $tabNumber])])]),
+            FilterCall($showTabFunctions[$tab], [], 'LocalFinalFunction'), FilterExpr('Return', ['ReturnExpression' => FilterExpr('Nothing')]), ['label' => 'Not' . $tab]);
+    }
+    array_push($toggleFold, FilterCall($showTabFunctions[array_key_first($tabs)], [], 'LocalFinalFunction'), FilterExpr('Return', ['ReturnExpression' => FilterExpr('Nothing')]),
+        ['label' => 'Fold'], $menuFolded(true), FilterCall($applyFoldIndex, [], 'LocalFinalFunction'), FilterCall($publishRadarIndex, [], 'LocalFinalFunction'));
+    $addFunction('SSOverlayToggleFold', [], FilterCompileCode([...$toggleFold, ...FilterReturn()]));
+    foreach (array_keys($frameTops) as $state) { $bindClick('SSOverlayFold' . $state, 'SSOverlayToggleFold'); }
 
     // A row of [child, fill, left padding?] entries, the ones marked true taking the spare width
     // (so what follows sits at the end).
@@ -1681,6 +1781,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $setState('SSOverlayRadarEnabled', $shared('SSRadarEnabled')),
         $setState('SSOverlayView_hideDone', $shared('SSRadarHideDone')),
         $setState('SSOverlayView_hideLandmarks', $shared('SSRadarHideLandmarks')),
+        $setState('SSOverlayMenuFolded', $shared('SSRadarMenuFolded')),
         FilterExpr('Jump', ['CodeOffset' => 0, '__target' => 'Apply']),
         // No radar yet: start from the saved settings, so a radar found later receives them, not defaults.
         ['label' => 'Stored'],
@@ -1695,6 +1796,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $setState('SSOverlayRadarEnabled', $stored('Enabled')),
         $setState('SSOverlayView_hideDone', $stored('HideDone')),
         $setState('SSOverlayView_hideLandmarks', $stored('HideLandmarks')),
+        $setState('SSOverlayMenuFolded', $stored('MenuFolded')),
     ];
     foreach (['ZoomIndex' => ['SSOverlayRadarZoomIndex', 3], 'SizeIndex' => ['SSOverlayRadarSizeIndex', 2]] as $saved => [$target, $max]) {
         array_push($initializeCode, $ilet('StoredValue', $stored($saved)),
@@ -1721,7 +1823,10 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         $storeLocal, $typedLocal('Catalog', 'StrProperty', 16), FilterField($intTemplate, 'StoredValue')], FilterCompileCode([
         // The radar sync stays first; the catcher's bindings follow it, ahead of any jump.
         $initializeCode[0], ...$catcherBinds, ...array_slice($initializeCode, 1), ['label' => 'Refresh'], FilterExpr('LetBool', ['VariableExpression' => FilterVariable($classIndex, 'SSOverlayRadarInitialized', true), 'AssignmentExpression' => FilterExpr('True')]),
-        FilterCall($zoneFunction, [], 'LocalFinalFunction'), FilterCall($refreshIndex, [], 'LocalFinalFunction'), FilterCall($showKeysIndex, [], 'LocalFinalFunction'), ...FilterReturn(),
+        FilterCall($zoneFunction, [], 'LocalFinalFunction'), FilterCall($refreshIndex, [], 'LocalFinalFunction'), FilterCall($showKeysIndex, [], 'LocalFinalFunction'),
+        // A menu left folded opens folded.
+        FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'MenuOpen', 'BooleanExpression' => FilterVariable($classIndex, 'SSOverlayMenuFolded', true)]),
+        FilterCall($applyFoldIndex, [], 'LocalFinalFunction'), ['label' => 'MenuOpen'], ...FilterReturn(),
     ]));
     $initialized->FunctionFlags = 'FUNC_Event, FUNC_Protected, FUNC_BlueprintEvent';
     $initialized->SuperStruct = $initializedBase;
@@ -1745,7 +1850,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
         'AssignmentExpression' => FilterContext(FilterVariable($classIndex, $widget, true), FilterCall($native['IsHovered'], [], 'FinalFunction'), FilterPointer($tickIndex, 'Hovered'))]);
     $tickMap = static fn(): object => FilterVariable(OverlayImport($asset, 'LargeMapViewWidget', $game, '/Script/CoreUObject', 'Class'), 'Map', true);
     $hoverGuard = [FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'HoverDone', 'BooleanExpression' => FilterCall($native['IsValid'], [$tickMap()])]), $hoverOf('Legend_Panel')];
-    foreach (['SSOverlayBackdrop', 'SSOverlayPanel', 'SSOverlayRadarPanel', 'SSOverlayTabs'] as $widget) {
+    foreach ([...array_map(static fn(string $state): string => 'SSOverlayBackdrop' . $state, array_keys($frameTops)), 'SSOverlayPanel', 'SSOverlayRadarPanel', 'SSOverlayTabs'] as $widget) {
         array_push($hoverGuard, FilterExpr('JumpIfNot', ['CodeOffset' => 0, '__target' => 'HoverNext_' . $widget, 'BooleanExpression' => FilterCall($native['Not_PreBool'], [$tl('Hovered')])]),
             $hoverOf($widget), ['label' => 'HoverNext_' . $widget]);
     }
@@ -1826,7 +1931,7 @@ function AddOverlayFilters(object $base, object $document, ?array $catalog = nul
     $asset->NameMap = array_values(array_unique(array_merge($asset->NameMap, ['SaveStatsOverlay', 'SaveStats.Source.static', 'SaveStats.Source.hub', 'Index', 'bIsChecked',
         'Marker', 'VisibleOnMap', 'OnCheckStateChanged', 'ECheckBoxState', 'ECheckBoxState::Checked', 'ECheckBoxState::Unchecked',
         'CheckedState', 'ScrollBox', 'ScrollBoxSlot', 'ConsumeMouseWheel', 'EConsumeMouseWheel', 'EConsumeMouseWheel::Always', 'PanelSlot', 'CheckBox', 'ZOrder', 'BrushColor', 'AutoWrapText', 'EVerticalAlignment::VAlign_Center',
-        'SSOverlayBatch', 'SSOverlayReset', 'Changed', 'SSOverlayZoneLabel', 'ZoneNameValue', 'ZoneNumber', 'DisplayIndex', 'CountsValid', 'Done', 'ZoneCountText', 'SSOverlayZoneCount', 'SSOverlayView_hideDone', 'EHorizontalAlignment', 'EHorizontalAlignment::HAlign_Fill', 'HorizontalAlignment', 'SSRadarCountStep', 'Status', 'SearchText', 'SearchValue', 'SSOverlaySearch', 'HintText', 'EditableTextBoxStyle', 'BackgroundImageNormal', 'BackgroundImageHovered', 'BackgroundImageFocused', 'BackgroundImageReadOnly', 'ForegroundColor', 'ButtonStyle', 'Normal', 'Hovered', 'Pressed', 'NormalPadding', 'PressedPadding', 'DrawAs', 'ESlateBrushDrawType', 'ESlateBrushDrawType::Box', 'TintColor', 'WidgetBarStyle', 'ScrollBarStyle', 'ScrollbarThickness', 'ScrollbarPadding', 'NormalThumbImage', 'HoveredThumbImage', 'DraggedThumbImage', 'VerticalBackgroundImage', 'VerticalTopSlotImage', 'VerticalBottomSlotImage', 'HorizontalBackgroundImage', 'HorizontalTopSlotImage', 'HorizontalBottomSlotImage', 'Vector2D', 'SSOverlayMapBlocked', 'Hovered', 'ExpandedVisible', 'WBP_SandboxExpanded', 'ZoneNameText', 'Header', 'ZoneName', 'ZoneTitle', 'LeftSum', 'Zoom', 'WidgetStyle', 'CheckBoxStyle', 'SlateBrush', 'UncheckedImage', 'UncheckedHoveredImage', 'UncheckedPressedImage', 'CheckedImage', 'CheckedHoveredImage', 'CheckedPressedImage', 'ImageSize', 'ResourceObject', 'SSOverlayCountRevision', 'SSRadarRequestCounts', 'SSRadarCountRevision', 'SSRadarCountLeft', 'SSRadarCountTotal', 'SSRadarCountZone', 'Zone', 'Revision', 'CountZone', 'LeftCount', 'TotalCount', 'Left', 'Total', 'Label', 'LabelText', 'StrProperty', 'TextProperty', 'ETextJustify::Right', 'SSOverlayZone', 'ZoneIndex', 'NewZone', 'ZoneSource', 'ZoneEntry', 'NameEnum', 'Map', 'SelectedMask', 'RadarSelectedMask', 'SSRadarSelectedMask', 'SSOverlayPreviousPins', 'End', 'Start', 'Group', 'Pin', 'SSOverlayRadarState', 'RadarWidgets', 'RadarCandidate', 'RadarIndex', 'ViewportResult',
+        'SSOverlayBatch', 'SSOverlayReset', 'Changed', 'SSOverlayZoneLabel', 'ZoneNameValue', 'ZoneNumber', 'DisplayIndex', 'CountsValid', 'Done', 'ZoneCountText', 'SSOverlayZoneCount', 'SSOverlayView_hideDone', 'EHorizontalAlignment', 'EHorizontalAlignment::HAlign_Fill', 'HorizontalAlignment', 'SSRadarCountStep', 'Status', 'SearchText', 'SearchValue', 'SSOverlaySearch', 'HintText', 'EditableTextBoxStyle', 'BackgroundImageNormal', 'BackgroundImageHovered', 'BackgroundImageFocused', 'BackgroundImageReadOnly', 'ForegroundColor', 'ButtonStyle', 'Normal', 'Hovered', 'Pressed', 'NormalPadding', 'PressedPadding', 'DrawAs', 'ESlateBrushDrawType', 'ESlateBrushDrawType::Box', 'ESlateBrushDrawType::Image', 'TintColor', 'WidgetBarStyle', 'ScrollBarStyle', 'ScrollbarThickness', 'ScrollbarPadding', 'NormalThumbImage', 'HoveredThumbImage', 'DraggedThumbImage', 'VerticalBackgroundImage', 'VerticalTopSlotImage', 'VerticalBottomSlotImage', 'HorizontalBackgroundImage', 'HorizontalTopSlotImage', 'HorizontalBottomSlotImage', 'Vector2D', 'SSOverlayMapBlocked', 'Hovered', 'ExpandedVisible', 'WBP_SandboxExpanded', 'ZoneNameText', 'Header', 'ZoneName', 'ZoneTitle', 'LeftSum', 'Zoom', 'WidgetStyle', 'CheckBoxStyle', 'SlateBrush', 'UncheckedImage', 'UncheckedHoveredImage', 'UncheckedPressedImage', 'CheckedImage', 'CheckedHoveredImage', 'CheckedPressedImage', 'ImageSize', 'ResourceObject', 'SSOverlayCountRevision', 'SSRadarRequestCounts', 'SSRadarCountRevision', 'SSRadarCountLeft', 'SSRadarCountTotal', 'SSRadarCountZone', 'Zone', 'Revision', 'CountZone', 'LeftCount', 'TotalCount', 'Left', 'Total', 'Label', 'LabelText', 'StrProperty', 'TextProperty', 'ETextJustify::Right', 'SSOverlayZone', 'ZoneIndex', 'NewZone', 'ZoneSource', 'ZoneEntry', 'NameEnum', 'Map', 'SelectedMask', 'RadarSelectedMask', 'SSRadarSelectedMask', 'SSOverlayPreviousPins', 'End', 'Start', 'Group', 'Pin', 'SSOverlayRadarState', 'RadarWidgets', 'RadarCandidate', 'RadarIndex', 'ViewportResult',
         'CurrentPlayer', 'CurrentHud', 'ExpectedOwner', 'OwnerObject', 'OwnerWidget', 'OwnerPlayer', 'GameHUDBaseWidget', 'CheckValue', 'PreviousRadar', 'RadarIncludeSites', 'RadarEnabled', 'RadarZoomIndex', 'RadarSizeIndex',
         'SSOverlayRadarInitialized', 'SSOverlayRadarZoomIndex', 'SSOverlayRadarSizeIndex', 'SSOverlayRadarSyncElapsed', 'SSRadarIncludeSites', 'SSRadarEnabled', 'SSRadarZoomIndex', 'SSRadarSizeIndex', 'SSRadarRevision',
         'SSRadarSetSelection', 'SSRadarSetView', 'SSRadarChangeZoom', 'SSRadarCycleSize', 'SSRadarMapProgressDirty', 'SSRadarAcknowledgeMapProgress', 'MyGeometry', 'InDeltaTime', 'FloatProperty', 'OnClicked',

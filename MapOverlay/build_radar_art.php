@@ -77,6 +77,14 @@ function DrawRadarArt(string $asset): GdImage
         $gold = $color(220, 181, 99, 0);
         $points = $asset === 'SSArrowRt' ? [84, 44, 196, 128, 84, 212] : [44, 84, 212, 84, 128, 196];
         imagefilledpolygon($large, array_map(static fn(int $v): int => $v * $scale, $points), $gold);
+    } elseif ($asset === 'SSFoldTUp' || $asset === 'SSFoldTDn') {
+        // The map menu's fold tab: a gold plate with pointed ends, like the game's Expand tab,
+        // with a dark arrow. Horizontal units are quartered: the widget draws it four times as
+        // wide as it is tall.
+        $s = static fn(float $v): int => (int)round($v * $scale);
+        imagefilledpolygon($large, [$s(28), $s(8), $s(228), $s(8), $s(252), $s(128), $s(228), $s(248), $s(28), $s(248), $s(4), $s(128)], $color(220, 181, 99, 0));
+        $arrow = $asset === 'SSFoldTUp' ? [$s(128), $s(60), $s(150), $s(190), $s(106), $s(190)] : [$s(106), $s(66), $s(150), $s(66), $s(128), $s(196)];
+        imagefilledpolygon($large, $arrow, $color(20, 36, 46, 0));
     } else {
         throw new InvalidArgumentException('Unknown radar artwork: ' . $asset);
     }
@@ -151,7 +159,7 @@ function BuildRadarArtMain(array $argv): int
     require_once __DIR__ . '/../lib/icon_texture.php';
     $template = $options['template'];
     $manifest = [];
-    foreach (['SSRadRing', 'SSRadHead', 'SSCheckNo', 'SSCheckOn', 'SSCheckHf', 'SSArrowRt', 'SSArrowDn', 'SSButtonN', 'SSButtonH', 'SSButtonP', 'SSToggle0', 'SSToggle1', 'SSBeacon0', 'SSBeaconA'] as $asset) {
+    foreach (['SSRadRing', 'SSRadHead', 'SSCheckNo', 'SSCheckOn', 'SSCheckHf', 'SSArrowRt', 'SSArrowDn', 'SSFoldTUp', 'SSFoldTDn', 'SSButtonN', 'SSButtonH', 'SSButtonP', 'SSToggle0', 'SSToggle1', 'SSBeacon0', 'SSBeaconA'] as $asset) {
         $pngPath = $output . DIRECTORY_SEPARATOR . $asset . '.png';
         $image = $asset === 'SSBeacon0' ? DrawBeaconArt($template) : DrawRadarArt($asset);
         try { if (!imagepng($image, $pngPath)) { throw new RuntimeException('Cannot write radar artwork.'); } }

@@ -230,7 +230,8 @@ $rebindCalls = $callsTo('SSRadarRebind');
 CheckRadarHud(($rebindCalls['EqualEqual_KeyKey'] ?? 0) === 16 && str_contains($codeOf('SSRadarRebind'), '"Path":["SSRadarRebindSwap"]')
     && str_contains($codeOf('SSRadarRebind'), '"StackNode":' . $exportIndex('SSRadarRegisterKeys') . ',') && str_contains($codeOf('SSRadarRebind'), '"StackNode":' . $exportIndex('SSRadarSaveSettings') . ','),
     'Rebinding must compare against every other action (a clash swaps), re-register and save.');
-CheckRadarHud($radarDefaults['SSRadarRebindSwap']->Value === -1 && $radarDefaults['SSRadarHideDone']->Value === 0 && $radarDefaults['SSRadarHideLandmarks']->Value === 0, 'Rebind swap starts at -1; Hide completed and Hide landmarks start off.');
+CheckRadarHud($radarDefaults['SSRadarRebindSwap']->Value === -1 && $radarDefaults['SSRadarHideDone']->Value === 0 && $radarDefaults['SSRadarHideLandmarks']->Value === 0
+    && $radarDefaults['SSRadarMenuFolded']->Value === 0, 'Rebind swap starts at -1; Hide completed and Hide landmarks start off, and the map menu starts open.');
 foreach (RadarShortcutActions() as $action => [$actionName, $key]) {
     $mapping = array_column($radarDefaults['SSRadarKey' . $action]->Value, null, 'Name');
     CheckRadarHud($mapping['ActionName']->Value === $actionName && $mapping['Key']->Value[0]->Value === $key, "SSRadarKey{$action} must default to {$key}.");

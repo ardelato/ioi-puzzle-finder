@@ -178,7 +178,11 @@ The base mod and your save are left untouched.
 ### The map panel
 
 The map legend in the lower right has three tabs: **Legend** (the game's own),
-**Puzzles** and **Compass**. The map ignores the cursor while it's over the panel.
+**Puzzles** and **Compass**, along its bottom edge. The panel is only as tall as
+the open tab needs. The gold tab on its top edge folds it down to the three tab
+names, out of the map's way; click a name to open that tab again. Folded or
+open, it comes back the way you left it. The map ignores the cursor while it's
+over the panel.
 
 **Puzzles** follows the zone selected on the map:
 
