@@ -104,7 +104,10 @@ ordinary save backup before testing; no debug save or console command is needed.
   the Glass Temple's side labyrinths, the Archipelago of Curiosities or the
   *Scurry, Hurry* quest in Shady Wildwood).
   The compass should show the current floor and *Floor N of M*, update as you
-  change floors and return to normal when you leave.
+  change floors and return to normal when you leave. The lighter area should
+  match the floor you can walk on, and a hole or drop should stay dark. Walk
+  the Glass Temple's final labyrinth too: the lighter area should match its
+  walkways and stone floors on each level.
 
 ## What has already been checked
 

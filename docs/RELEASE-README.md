@@ -74,8 +74,8 @@ and you haven't solved it; ones that land on a random spot, such as Logic Grids,
 appear a few seconds after the compass finds them. The Skydrops and Armillary
 Rings the game scatters as you play are pinned the same way. Switch it off to
 see and count only the puzzles that never move.
-Inside a Crystal Labyrinth, the compass draws the floor you are on (all but the
-Glass Temple's final labyrinth).
+Inside a Crystal Labyrinth, the compass draws the floor you are on: the lighter
+area is floor, anything left dark is a drop, and a gold ^ is a way up.
 
 ## Feedback
 

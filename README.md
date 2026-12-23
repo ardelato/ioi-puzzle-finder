@@ -112,28 +112,27 @@ more helpers are on the way.
 ### Crystal Labyrinths
 
 <div align="center">
-  <img src="docs/images/labyrinth-left.jpg" alt="Standing on the second floor of a Crystal Labyrinth among glass walls. In the lower-left corner the compass draws this floor's walls, with two reddish cells for trap doors, and reads Crystal Labyrinth, Floor 2 of 2" width="600">
+  <img src="docs/images/labyrinth-left.jpg" alt="Standing on the glass second floor of a Crystal Labyrinth. In the lower-left corner the compass draws this floor as a lighter area inside its walls, with two dark cells where the floor is missing and a small gold mark for the way up, and reads Puzzle compass, Floor 2 of 2" width="600">
   <br>
-  <sub>Floor 2 of 2. The reddish cells on the compass are trap doors: holes in the floor you'd fall through.</sub>
+  <sub>Floor 2 of 2. The lighter area on the compass is the floor; the two dark cells inside the walls are holes you'd fall through.</sub>
 </div>
 
 Inside a Crystal Labyrinth the compass switches to a floor plan of the level you
-are on and zooms to fit it:
+are on and zooms in until that floor just fits the ring from where you stand:
 
 | Mark | Meaning |
 | --- | --- |
+| Lighter area | Floor you can stand on. Where the plan stays dark there is no floor: a trap door or an open drop |
 | White lines | Solid walls |
 | Light-blue lines | Glass walls |
-| Reddish squares | Trap doors: holes in the floor you can fall through |
-| **^** / **v** | A way to the floor above or below (in a handmade labyrinth, a jump pad and the shaft above it) |
+| Gold **^** | A way up (in a handmade labyrinth, a jump pad) |
 
 *Floor N of M* appears under the ring, also in labyrinths you've already
 solved. Hub labyrinths are drawn, and so are the handmade ones: the seven in
 the Vault of the Vitric, the five side labyrinths and the entry hall of the
 Glass Temple, the two in the Archipelago of Curiosities and the one in Shady
-Wildwood's *Scurry, Hurry* quest. The Glass Temple's final labyrinth isn't: it
-is open walkways and turned rooms rather than walled floors, and a flat plan
-of it would be wrong.
+Wildwood's *Scurry, Hurry* quest. The Glass Temple's final labyrinth is drawn
+level by level from the ground you can stand on; its ways up aren't marked.
 
 ### Hidden Pentad
 
