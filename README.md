@@ -125,11 +125,15 @@ are on and zooms to fit it:
 | White lines | Solid walls |
 | Light-blue lines | Glass walls |
 | Reddish squares | Trap doors: holes in the floor you can fall through |
-| **^** / **v** | A way to the floor above or below (in the Vault of the Vitric, a jump pad and the shaft above it) |
+| **^** / **v** | A way to the floor above or below (in a handmade labyrinth, a jump pad and the shaft above it) |
 
 *Floor N of M* appears under the ring, also in labyrinths you've already
-solved. Hub labyrinths and the seven in the Vault of the Vitric are drawn; the
-other handmade labyrinths aren't yet.
+solved. Hub labyrinths are drawn, and so are the handmade ones: the seven in
+the Vault of the Vitric, the five side labyrinths and the entry hall of the
+Glass Temple, the two in the Archipelago of Curiosities and the one in Shady
+Wildwood's *Scurry, Hurry* quest. The Glass Temple's final labyrinth isn't: it
+is open walkways and turned rooms rather than walled floors, and a flat plan
+of it would be wrong.
 
 ### Hidden Pentad
 

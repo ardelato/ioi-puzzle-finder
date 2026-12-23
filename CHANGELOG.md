@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The compass draws eight more handmade Crystal Labyrinths: the five side
+  labyrinths and the entry hall of the Glass Temple, the two in the
+  Archipelago of Curiosities and the one in Shady Wildwood's *Scurry, Hurry*
+  quest, each with its walls, trap doors, jump pads and *Floor N of M*. The
+  Glass Temple's final labyrinth stays undrawn: it is open walkways and
+  turned rooms, not walled floors.
 - The map panel covers less of the map, most of all on a 1920x1080 screen,
   where it ran into the quest tracker. Its **Legend**, **Puzzles** and
   **Compass** tabs now sit along its bottom edge, the panel is only as tall

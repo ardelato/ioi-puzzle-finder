@@ -100,7 +100,9 @@ ordinary save backup before testing; no debug save or console command is needed.
   solely from the engine regression tests.
 - Load another existing save and check marker visibility follows that save's
   progress, not the previous one's.
-- Enter a Hub Crystal Labyrinth and a labyrinth in the Vault of the Vitric.
+- Enter a Hub Crystal Labyrinth and a handmade one (the Vault of the Vitric,
+  the Glass Temple's side labyrinths, the Archipelago of Curiosities or the
+  *Scurry, Hurry* quest in Shady Wildwood).
   The compass should show the current floor and *Floor N of M*, update as you
   change floors and return to normal when you leave.
 
