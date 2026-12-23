@@ -71,8 +71,9 @@ player-specific output is not suitable for distribution.
 
 Handmade Crystal Labyrinth floors are baked from the game itself: on the first
 build (and whenever the game, the base mod or the bake code changes) the builder
-runs the game once, headless, with an isolated profile under the output
-directory, to read the labyrinth levels. Close the game before that build. Only
+runs the game headless, once for each of the four places that have them, with
+an isolated profile under the output directory, to read the labyrinth levels.
+That takes a few minutes. Close the game before that build. Only
 the launch settings (`GameUserSettings.ini`, `Launch.sav`, `LocalPersistence.sav`)
 are copied into the isolated profile; the progress save and the installed files
 are not touched. The result is cached as `labyrinth-layouts.json` in the asset

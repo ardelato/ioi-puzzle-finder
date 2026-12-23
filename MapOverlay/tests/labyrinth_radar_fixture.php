@@ -157,10 +157,10 @@ function BuildLabyrinthRadarFixture(string $output, int $cells = 4, float $yaw =
         $let('K', $math('Add_IntInt', $l('K'), $i(1))), $jump($scope . $label . 'Loop'), ['label' => $scope . $label . 'Done']];
     $dumpFloor = static fn(int $floor): array => [
         $append($str('~floor=' . $floor . ';active='), $int($math('Conv_BoolToInt', $radarField('SSRadarMazeActive'))), $str(';radarFloor='), $int($radarField('SSRadarMazeFloor')),
-            $str(';shown='), $int($radarField('SSRadarMazeWallsShown')), $str(';marksShown='), $int($radarField('SSRadarMazeMarksShown')), $str(';holesShown='), $int($radarField('SSRadarMazeHolesShown'))),
+            $str(';shown='), $int($radarField('SSRadarMazeWallsShown')), $str(';marksShown='), $int($radarField('SSRadarMazeMarksShown')), $str(';tilesShown='), $int($radarField('SSRadarMazeTilesShown'))),
         ...$floatList('SSRadarWallAX', 'ax', 'F' . $floor), ...$floatList('SSRadarWallAY', 'ay', 'F' . $floor), ...$floatList('SSRadarWallBX', 'bx', 'F' . $floor), ...$floatList('SSRadarWallBY', 'by', 'F' . $floor),
         ...$intList('SSRadarWallKinds', 'kind', 'F' . $floor), ...$floatList('SSRadarMarkX', 'mx', 'F' . $floor), ...$floatList('SSRadarMarkY', 'my', 'F' . $floor), ...$intList('SSRadarMarkKinds', 'mk', 'F' . $floor),
-        ...$floatList('SSRadarHoleX', 'hx', 'F' . $floor), ...$floatList('SSRadarHoleY', 'hy', 'F' . $floor)];
+        ...$floatList('SSRadarTileX', 'cx', 'F' . $floor), ...$floatList('SSRadarTileY', 'cy', 'F' . $floor)];
     $cellList = static fn(string $field, string $label): array => [
         $append($str($label)), $let('J', $i(0)), ['label' => $label . 'Loop'],
         $unless($math('Less_IntInt', $l('J'), $array('Array_Length', $member('MirrorMazeCell', $field, $l('Cell')))), $label . 'Done'),
@@ -207,7 +207,7 @@ function BuildLabyrinthRadarFixture(string $output, int $cells = 4, float $yaw =
             $assert($math('Greater_IntInt', $array('Array_Length', $radarField('SSRadarWallAX')), $i(0)), 'floor ' . $floor . ': walls collected'),
             $assert($math('EqualEqual_ByteByte', $canvas(), FilterExpr('ByteConst', ['Value' => 3])), 'floor ' . $floor . ': radar visible without selected types'),
             $assert($math('NearlyEqual_FloatFloat', $radarField('SSRadarViewRadiusCm'), $radarField('SSRadarMazeRadiusCm'), $f(0.01)), 'floor ' . $floor . ': view fits the maze'),
-            $assert($intEq($math('Subtract_IntInt', $array('Array_Length', $radarField('SSRadarHoleX')), $radarField('SSRadarMazeHolesShown')), 0), 'floor ' . $floor . ': every drop square shown'),
+            $assert($intEq($math('Subtract_IntInt', $array('Array_Length', $radarField('SSRadarTileX')), $radarField('SSRadarMazeTilesShown')), 0), 'floor ' . $floor . ': every floor cell shown'),
             ...$dumpFloor($floor)];
     }
     $code = [...$code,
@@ -229,13 +229,18 @@ function BuildLabyrinthRadarFixture(string $output, int $cells = 4, float $yaw =
         $assert($intEq($array('Array_Length', $radarField('SSRadarWallAX')), 0), 'leaving the maze clears walls'),
         $assert($intEq($radarField('SSRadarMazeWallsShown'), 0), 'leaving the maze hides every wall bar'),
         $assert($math('NearlyEqual_FloatFloat', $radarField('SSRadarViewRadiusCm'), $radarField('SSRadarRadiusCm'), $f(0.01)), 'leaving the maze restores the radar zoom'),
-        // Baked handmade labyrinth: volume test, floor by height, walls and holes copied from the tables.
+        // Baked handmade labyrinth: volume test, floor by height, walls and floor strips copied from the tables.
         ...$hm(20100, 20000, 1100),
         $assert($radarField('SSRadarMazeActive'), 'handmade: inside its volume the layer is active'),
         $assert($intEq($radarField('SSRadarMazeFloor'), 0), 'handmade: standing on the lower floor'),
         $assert($intEq($radarField('SSRadarMazeFloors'), 2), 'handmade: floor count'),
         $assert($intEq($array('Array_Length', $radarField('SSRadarWallAX')), 6), 'handmade: lower floor walls loaded'),
-        $assert($intEq($array('Array_Length', $radarField('SSRadarHoleX')), 0), 'handmade: lower floor has no holes'),
+        $assert($intEq($array('Array_Length', $radarField('SSRadarTileX')), 1), 'handmade: lower floor strip loaded'),
+        $array('Array_Get', $radarField('SSRadarTileLen'), $i(0), $l('Number')),
+        $assert($intEq($l('Number'), 4), 'handmade: strip length copied'),
+        // The view reaches from the player to the far side of the floor's circle.
+        $assert($math('NearlyEqual_FloatFloat', $radarField('SSRadarViewRadiusCm'), $math('Add_FloatFloat', $radarField('SSRadarMazeFitCm'),
+            $math('Sqrt', $math('Add_FloatFloat', $math('Square', $math('Subtract_FloatFloat', $f(20100), $radarField('SSRadarMazeCX'))), $math('Square', $math('Subtract_FloatFloat', $f(20000), $radarField('SSRadarMazeCY')))))), $f(0.5)), 'handmade: view fits the floor from where the player stands'),
         $assert($intEq($array('Array_Length', $radarField('SSRadarMarkX')), 1), 'handmade: lower floor jump pad marker'),
         $assert($intEq($radarField('SSRadarMazeMarksShown'), 1), 'handmade: marker shown'),
         $array('Array_Get', $radarField('SSRadarWallKinds'), $i(1), $l('Number')),
@@ -244,20 +249,21 @@ function BuildLabyrinthRadarFixture(string $output, int $cells = 4, float $yaw =
         ...$hm(20100, 20000, 1600),
         $assert($intEq($radarField('SSRadarMazeFloor'), 1), 'handmade: upper floor by height'),
         $assert($intEq($array('Array_Length', $radarField('SSRadarWallAX')), 7), 'handmade: upper floor walls loaded'),
-        $assert($intEq($array('Array_Length', $radarField('SSRadarHoleX')), 2), 'handmade: upper floor holes loaded'),
+        $assert($intEq($array('Array_Length', $radarField('SSRadarTileX')), 2), 'handmade: upper floor strips loaded'),
         $array('Array_Get', $radarField('SSRadarWallAX'), $i(3), $l('Value')),
         $assert($math('NearlyEqual_FloatFloat', $l('Value'), $f(19400), $f(0.01)), 'handmade: wall coordinates copied'),
-        $assert($math('NearlyEqual_FloatFloat', $radarField('SSRadarMazeYaw'), $f(30), $f(0.01)), 'handmade: maze yaw for drop squares'),
-        $assert($intEq($radarField('SSRadarMazeHolesShown'), 2), 'handmade: drop squares shown'),
-        $assert($intEq($array('Array_Length', $radarField('SSRadarMarkX')), 2), 'handmade: upper floor markers'),
-        $array('Array_Get', $radarField('SSRadarMarkKinds'), $i(0), $l('Number')),
-        $assert($intEq($l('Number'), 2), 'handmade: down marker over the shaft'),
+        $assert($math('NearlyEqual_FloatFloat', $radarField('SSRadarMazeYaw'), $f(30), $f(0.01)), 'handmade: maze yaw for floor cells'),
+        $assert($intEq($radarField('SSRadarMazeTilesShown'), 2), 'handmade: floor strips shown'),
+        $assert($intEq($array('Array_Length', $radarField('SSRadarMarkX')), 1), 'handmade: upper floor marker'),
         // Along the volume's rotated X axis: 1100 is past its 1000 half extent, 900 is inside.
         ...$hm(20000 + 1100 * cos(deg2rad(30)), 20000 + 1100 * sin(deg2rad(30)), 1600),
         $assert($math('Not_PreBool', $radarField('SSRadarMazeActive')), 'handmade: beyond the rotated volume the layer is off'),
         ...$hm(20000 + 900 * cos(deg2rad(30)), 20000 + 900 * sin(deg2rad(30)), 1600),
         $assert($radarField('SSRadarMazeActive'), 'handmade: just inside the rotated volume'),
-        ...$hm(20100, 20000, 2700),
+        // Standing on the volume's top surface (2500) still counts; well above it does not.
+        ...$hm(20100, 20000, 2600),
+        $assert($radarField('SSRadarMazeActive'), 'handmade: standing on top of the volume the layer stays on'),
+        ...$hm(20100, 20000, 2800),
         $assert($math('Not_PreBool', $radarField('SSRadarMazeActive')), 'handmade: above the volume the layer is off'),
     ];
     array_push($code, FilterExpr('LetBool', ['VariableExpression' => $s('Passed'), 'AssignmentExpression' => $truth(true)]), $timer('VerifyLive', 'Finish', 0.2), FilterExpr('Return', ['ReturnExpression' => FilterExpr('Nothing')]), ['label' => 'Fail'], $timer('VerifyLive', 'Finish', 0.2));
@@ -290,16 +296,17 @@ function LabyrinthRadarFixtureHandmade(): array
     return ['pid' => 99001, 'name' => 'FixtureHandmade', 'x' => 20000, 'y' => 20000, 'z' => 1000, 'yaw' => 30, 'cell' => 500,
         'boxes' => [['x' => 20000, 'y' => 20000, 'z' => 1500, 'yaw' => 30, 'ex' => 1000, 'ey' => 1000, 'ez' => 1000]],
         'floors' => [
-            ['z' => 1000, 'walls' => array_map(static fn(int $k): array => $wall(19000 + $k * 100, 19500, 19500 + $k * 100, 19500, $k % 2), range(0, 5)), 'holes' => [], 'marks' => [[20250, 20250, 1]]],
-            ['z' => 1500, 'walls' => array_map(static fn(int $k): array => $wall(19100 + $k * 100, 20500, 19600 + $k * 100, 20500, 1), range(0, 6)), 'holes' => [[20250, 20250], [20750, 20250]],
-                'marks' => [[20250, 20250, 2], [19750, 19750, 1]]],
+            ['z' => 1000, 'walls' => array_map(static fn(int $k): array => $wall(19000 + $k * 100, 19500, 19500 + $k * 100, 19500, $k % 2), range(0, 5)), 'cells' => [[20000, 20000, 4]], 'marks' => [[20250, 20250, 1]]],
+            ['z' => 1500, 'walls' => array_map(static fn(int $k): array => $wall(19100 + $k * 100, 20500, 19600 + $k * 100, 20500, 1), range(0, 6)), 'cells' => [[19750, 19750, 1], [20000, 20500, 2]],
+                'marks' => [[19750, 19750, 1]]],
         ]];
 }
 
 /**
  * Offline check of a fixture run: every drawn wall must be exactly one maze edge on the player's floor
  * with no passage across it, every closed edge of that floor must be drawn once, glass/opaque must
- * match opaqueCells, and every up/down marker must sit on a cell with that vertical link.
+ * match opaqueCells, every up marker must sit on a cell with a link to the floor above, and the floor
+ * cells must be every cell but the drops.
  */
 function VerifyLabyrinthRadarLog(string $log, array $fixture): array
 {
@@ -325,7 +332,7 @@ function VerifyLabyrinthRadarLog(string $log, array $fixture): array
         $list = static fn(string $v, bool $float): array => array_map($float ? static fn(string $n): float => (int)$n / 100 : 'intval', array_values(array_filter(explode(',', $v), static fn(string $n): bool => $n !== '')));
         $floors[(int)$f['floor']] = ['shown' => (int)$f['shown'], 'marksShown' => (int)$f['marksShown'], 'ax' => $list($f['ax'], true), 'ay' => $list($f['ay'], true), 'bx' => $list($f['bx'], true), 'by' => $list($f['by'], true),
             'kind' => $list($f['kind'], false), 'mx' => $list($f['mx'], true), 'my' => $list($f['my'], true), 'mk' => $list($f['mk'], false),
-            'hx' => $list($f['hx'], true), 'hy' => $list($f['hy'], true), 'holesShown' => (int)$f['holesShown']];
+            'cx' => $list($f['cx'], true), 'cy' => $list($f['cy'], true), 'tilesShown' => (int)$f['tilesShown']];
     }
     $n = $fixture['maze']['cells'];
     [$ox, $oy] = $fixture['maze']['location'];
@@ -361,12 +368,12 @@ function VerifyLabyrinthRadarLog(string $log, array $fixture): array
         $opening = $floor === 0 ? array_flip(['v0,0', 'h0,0']) : [];
         $missing = array_diff_key($expected, $drawn, $opening); $extra = array_diff_key($drawn, $expected);
         $kindMismatch = array_keys(array_filter($drawn, static fn(int $kind, string $key): bool => isset($expected[$key]) && $expected[$key] !== $kind, ARRAY_FILTER_USE_BOTH));
-        // Markers: one per vertical link from this floor, placed at that cell's centre.
+        // Markers: one per link up from this floor, placed at that cell's centre.
         $links = [];
         foreach ($cells as $pos => $cell) {
             [$x, $y, $z] = array_map('intval', explode(',', $pos));
             if ($z !== $floor) { continue; }
-            foreach ($cell['adj'] as [$ax, $ay, $az]) { if ($az === $floor + 1) { $links[] = "$x,$y,1"; } elseif ($az === $floor - 1) { $links[] = "$x,$y,2"; } }
+            foreach ($cell['adj'] as [$ax, $ay, $az]) { if ($az === $floor + 1) { $links[] = "$x,$y,1"; } }
         }
         $marks = [];
         foreach (array_keys($data['mx']) as $k) {
@@ -375,24 +382,23 @@ function VerifyLabyrinthRadarLog(string $log, array $fixture): array
             $marks[] = (int)floor($gx) . ',' . (int)floor($gy) . ',' . $data['mk'][$k];
         }
         sort($links); sort($marks);
-        // Drops: a cell is open underfoot when the cell below has a trapdoor or a link up into it.
-        $expectedHoles = [];
-        if ($floor > 0) {
-            for ($x = 0; $x < $n; $x++) for ($y = 0; $y < $n; $y++) {
-                $below = $cells["$x,$y," . ($floor - 1)];
-                if ($below['trap'] || in_array([$x, $y, $floor], $below['adj'], true)) { $expectedHoles[] = "$x,$y"; }
-            }
+        // Floor: every cell but the drops. A cell is open underfoot when the cell below has a trapdoor
+        // or a link up into it; the ground floor has no drops.
+        $expectedFloor = [];
+        for ($x = 0; $x < $n; $x++) for ($y = 0; $y < $n; $y++) {
+            $below = $floor > 0 ? $cells["$x,$y," . ($floor - 1)] : null;
+            if ($below === null || !($below['trap'] || in_array([$x, $y, $floor], $below['adj'], true))) { $expectedFloor[] = "$x,$y"; }
         }
-        $holes = [];
-        foreach (array_keys($data['hx']) as $k) {
-            [$gx, $gy] = $grid($data['hx'][$k], $data['hy'][$k]);
-            if (abs($gx - floor($gx) - 0.5) > 0.02 || abs($gy - floor($gy) - 0.5) > 0.02) { throw new RuntimeException("Floor $floor hole $k is not at a cell centre."); }
-            $holes[] = (int)floor($gx) . ',' . (int)floor($gy);
+        $floorCells = [];
+        foreach (array_keys($data['cx']) as $k) {
+            [$gx, $gy] = $grid($data['cx'][$k], $data['cy'][$k]);
+            if (abs($gx - floor($gx) - 0.5) > 0.02 || abs($gy - floor($gy) - 0.5) > 0.02) { throw new RuntimeException("Floor $floor floor cell $k is not at a cell centre."); }
+            $floorCells[] = (int)floor($gx) . ',' . (int)floor($gy);
         }
-        sort($holes); sort($expectedHoles);
+        sort($floorCells); sort($expectedFloor);
         $report[$floor] = ['walls' => count($drawn), 'expected' => count($expected), 'missing' => array_keys($missing), 'extra' => array_keys($extra), 'kindMismatch' => $kindMismatch,
             'shown' => $data['shown'], 'markers' => count($marks), 'markersMatch' => $links === $marks, 'marksShown' => $data['marksShown'],
-            'holes' => $holes, 'holesMatch' => $holes === $expectedHoles, 'expectedHoles' => $expectedHoles, 'holesShown' => $data['holesShown']];
+            'floorCells' => count($floorCells), 'floorMatch' => $floorCells === $expectedFloor, 'drops' => array_values(array_diff($expectedFloor === [] ? [] : array_merge(...array_map(static fn(int $x): array => array_map(static fn(int $y): string => "$x,$y", range(0, $n - 1)), range(0, $n - 1))), $floorCells)), 'tilesShown' => $data['tilesShown']];
     }
     return ['outcome' => 'pass', 'cellSize' => $size, 'cells' => count($cells), 'floors' => $report];
 }

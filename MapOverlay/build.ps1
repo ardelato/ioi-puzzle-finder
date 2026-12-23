@@ -11,7 +11,7 @@ param(
     [string]$UnrealPakPath = 'UnrealPak',
     [string]$OutputDir = "$(Split-Path $PSScriptRoot -Parent)\output",
     [ValidateRange(0, 100000)][int]$Limit = 0,
-    # Handmade labyrinth floors are baked by running the game headless once per game version.
+    # Handmade labyrinth floors are baked by running the game headless, once per game version.
     [switch]$SkipLabyrinthBake
 )
 
@@ -362,7 +362,7 @@ if (-not $SkipLabyrinthBake) {
         Copy-Item -LiteralPath $cachedLayouts -Destination $labyrinthLayouts
         $labyrinthBake.source = 'cache'
     } else {
-        Write-Output 'Baking handmade labyrinth layouts (runs the game headless once)...'
+        Write-Output 'Baking handmade labyrinth layouts (runs the game headless, a few minutes)...'
         & (Join-Path $PSScriptRoot 'labyrinth_bake.ps1') -GameDir $GameDir -PhpPath $php -UAssetGuiPath $assetGui -UnrealPakPath $unrealPak `
             -BaseWidgetJson $baselineWidgetJson -BaselineWorldJson $baselineJson -MarkersJson $markersPath `
             -RunDir (Join-Path $runDir 'labyrinth-bake') -OutputJson $labyrinthLayouts | Out-Null
@@ -376,6 +376,8 @@ if (-not $SkipLabyrinthBake) {
     $labyrinthBake.labyrinths = @($layoutData.labyrinths).Count
     $labyrinthBake.puzzleIds = @($layoutData.labyrinths | ForEach-Object pid)
     $labyrinthBake.floors = (@($layoutData.labyrinths | ForEach-Object { @($_.floors).Count }) | Measure-Object -Sum).Sum
+    # Mazes the bake found but cannot draw as walled floors, with the reason for each.
+    $labyrinthBake.undrawn = $layoutData.skipped
 }
 
 $radarJson = Join-Path $runDir 'WBP_SSOverlayRadar.json'

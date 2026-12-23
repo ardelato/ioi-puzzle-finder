@@ -10,22 +10,33 @@ declare(strict_types=1);
  * an empty generatedMaze and are ignored. The player's floor comes from their position in the maze
  * actor's own frame divided by cellSize.Z. Walls are the maze's own clear/opaque wall instances whose
  * origin lies on that floor; each instance is a 100-unit mesh centred on its origin along local X.
- * Up/down markers come from cells whose adjacentCells reach the floor above or below.
- * Holes (drops) are the cells of the current floor with no ceiling instance from the floor below: each
- * floor's ceiling tiles sit at (k + 0.5) * cell height, and both trapdoors and vertical links leave
- * the tile out. The ground floor has no holes.
+ * Up markers come from cells whose adjacentCells reach the floor above.
+ * The floor is drawn cell by cell beneath the walls, so a cell left dark is a drop. A cell of the
+ * current floor is floor when the floor below has a ceiling instance under it: each floor's ceiling
+ * tiles sit at (k + 0.5) * cell height, and both trapdoors and vertical links leave the tile out. The
+ * ground floor is floor throughout.
+ *
+ * The view is centred on the player and reaches just far enough to keep the whole floor in the ring.
  *
  * Handmade (world) labyrinths have no cell graph; their floors are baked at build time
  * (labyrinth_bake.php) into flat tables. When no Hub maze applies, the player's position is tested
  * against each baked maze's oriented bounding volumes; the floor is the highest baked floor at or
- * below the player, and its walls and holes load into the same arrays the Hub layer draws.
+ * below the player, and its walls and floor cells load into the same arrays the Hub layer draws.
  */
 // Large enough for the biggest baked handmade floor (215 walls); Hub floors need at most 84.
 const RADAR_LABYRINTH_WALLS = 240;
 const RADAR_LABYRINTH_MARKS = 12;
-const RADAR_LABYRINTH_HOLES = 36;
-const RADAR_LABYRINTH_INT_TABLES = ['MazeBoxStart', 'MazeBoxEnd', 'MazeFloorStart', 'MazeFloorEnd', 'FloorWallStart', 'FloorWallEnd', 'FloorHoleStart', 'FloorHoleEnd',
-    'FloorMarkStart', 'FloorMarkEnd', 'WallKind', 'MarkKind', 'MazePid'];
+/** Floor pieces: a Hub floor has up to 36 cells, one piece each; baked floors come as strips of cells (22 at most). */
+const RADAR_LABYRINTH_TILES = 40;
+const RADAR_LABYRINTH_INT_TABLES = ['MazeBoxStart', 'MazeBoxEnd', 'MazeFloorStart', 'MazeFloorEnd', 'FloorWallStart', 'FloorWallEnd', 'FloorTileStart', 'FloorTileEnd',
+    'FloorMarkStart', 'FloorMarkEnd', 'WallKind', 'MarkKind', 'MazePid', 'TileLen'];
+/**
+ * A maze's volumes end at its top surface: a player standing up there is at most this far above them
+ * and still in the maze.
+ */
+const RADAR_LABYRINTH_STAND = 250.0;
+/** Clear space kept between the floor's far edge and the ring, in world units. */
+const RADAR_LABYRINTH_FIT_MARGIN = 150.0;
 /** Compass ticks (0.1 s) between searches for a labyrinth to draw. */
 const RADAR_LABYRINTH_REBUILD_TICKS = 20;
 /**
@@ -37,8 +48,8 @@ const RADAR_LABYRINTH_REFRESH_TICKS = 100;
 /** Flatten baked handmade layouts into parallel arrays for the widget. */
 function RadarLabyrinthTables(array $layouts): array
 {
-    $t = array_fill_keys(['MazeX', 'MazeY', 'MazeR', 'MazeYaw', 'MazeCell', 'BoxX', 'BoxY', 'BoxZ', 'BoxYaw', 'BoxEX', 'BoxEY', 'BoxEZ', 'FloorZ', 'FloorView',
-        'WallAX', 'WallAY', 'WallBX', 'WallBY', 'HoleX', 'HoleY', 'MarkX', 'MarkY'], []);
+    $t = array_fill_keys(['MazeX', 'MazeY', 'MazeR', 'MazeYaw', 'MazeCell', 'BoxX', 'BoxY', 'BoxZ', 'BoxYaw', 'BoxEX', 'BoxEY', 'BoxEZ', 'FloorZ', 'FloorCX', 'FloorCY', 'FloorFit',
+        'WallAX', 'WallAY', 'WallBX', 'WallBY', 'TileX', 'TileY', 'MarkX', 'MarkY'], []);
     $t += array_fill_keys(RADAR_LABYRINTH_INT_TABLES, []);
     foreach ($layouts as $maze) {
         $boxes = $maze['boxes'] ?? []; $floors = $maze['floors'] ?? [];
@@ -53,27 +64,35 @@ function RadarLabyrinthTables(array $layouts): array
         array_push($t['MazeX'], $cx); array_push($t['MazeY'], $cy); $t['MazeR'][] = $r + 100; $t['MazeYaw'][] = (float)$maze['yaw']; $t['MazeCell'][] = (float)$maze['cell']; $t['MazePid'][] = (int)($maze['pid'] ?? 0);
         $t['MazeBoxStart'][] = count($t['BoxX']);
         foreach ($boxes as $box) {
-            foreach (['x' => 'BoxX', 'y' => 'BoxY', 'z' => 'BoxZ', 'yaw' => 'BoxYaw', 'ex' => 'BoxEX', 'ey' => 'BoxEY', 'ez' => 'BoxEZ'] as $k => $n) { $t[$n][] = (float)$box[$k]; }
+            foreach (['x' => 'BoxX', 'y' => 'BoxY', 'yaw' => 'BoxYaw', 'ex' => 'BoxEX', 'ey' => 'BoxEY'] as $k => $n) { $t[$n][] = (float)$box[$k]; }
+            // Raised at the top only, by the standing allowance.
+            $t['BoxZ'][] = $box['z'] + RADAR_LABYRINTH_STAND / 2; $t['BoxEZ'][] = $box['ez'] + RADAR_LABYRINTH_STAND / 2;
         }
         $t['MazeBoxEnd'][] = count($t['BoxX']);
         $t['MazeFloorStart'][] = count($t['FloorZ']);
         foreach ($floors as $floor) {
             $t['FloorZ'][] = (float)$floor['z'];
-            // View fits the floor from anywhere on it: twice its radius about the walls' centre.
-            $points = array_merge(...array_map(static fn(array $w): array => [[$w[0], $w[1]], [$w[2], $w[3]]], $floor['walls']));
-            $mx = array_sum(array_column($points, 0)) / count($points); $my = array_sum(array_column($points, 1)) / count($points);
+            // The floor's circle (wall ends and floor strip corners): the view reaches its far side from the player.
+            $points = array_merge([], ...array_map(static fn(array $w): array => [[$w[0], $w[1]], [$w[2], $w[3]]], $floor['walls']));
+            [$ux, $uy] = [cos(deg2rad((float)$maze['yaw'])) * $maze['cell'] / 2, sin(deg2rad((float)$maze['yaw'])) * $maze['cell'] / 2];
+            foreach ($floor['cells'] as [$x, $y, $long]) {
+                foreach ([[1, 1], [1, -1], [-1, 1], [-1, -1]] as [$a, $c]) { $points[] = [$x + $a * $long * $ux - $c * $uy, $y + $a * $long * $uy + $c * $ux]; }
+            }
+            if ($points === []) { throw new InvalidArgumentException('A baked labyrinth floor has neither walls nor floor cells.'); }
+            $mx = (min(array_column($points, 0)) + max(array_column($points, 0))) / 2; $my = (min(array_column($points, 1)) + max(array_column($points, 1))) / 2;
             $fr = 0.0; foreach ($points as [$px, $py]) { $fr = max($fr, hypot($px - $mx, $py - $my)); }
-            $t['FloorView'][] = max(2000.0, 2 * $fr);
+            $t['FloorCX'][] = $mx; $t['FloorCY'][] = $my; $t['FloorFit'][] = max(750.0, $fr) + RADAR_LABYRINTH_FIT_MARGIN;
             $t['FloorWallStart'][] = count($t['WallAX']);
             foreach ($floor['walls'] as $w) { array_push($t['WallAX'], (float)$w[0]); $t['WallAY'][] = (float)$w[1]; $t['WallBX'][] = (float)$w[2]; $t['WallBY'][] = (float)$w[3]; $t['WallKind'][] = (int)$w[4]; }
             $t['FloorWallEnd'][] = count($t['WallAX']);
-            $t['FloorHoleStart'][] = count($t['HoleX']);
-            foreach ($floor['holes'] as $h) { $t['HoleX'][] = (float)$h[0]; $t['HoleY'][] = (float)$h[1]; }
-            $t['FloorHoleEnd'][] = count($t['HoleX']);
+            $t['FloorTileStart'][] = count($t['TileX']);
+            foreach ($floor['cells'] as $h) { $t['TileX'][] = (float)$h[0]; $t['TileY'][] = (float)$h[1]; $t['TileLen'][] = (int)$h[2]; }
+            $t['FloorTileEnd'][] = count($t['TileX']);
             $t['FloorMarkStart'][] = count($t['MarkX']);
             foreach ($floor['marks'] ?? [] as $m) { $t['MarkX'][] = (float)$m[0]; $t['MarkY'][] = (float)$m[1]; $t['MarkKind'][] = (int)$m[2]; }
             $t['FloorMarkEnd'][] = count($t['MarkX']);
             if (count($floor['walls']) > RADAR_LABYRINTH_WALLS) { throw new InvalidArgumentException('A baked labyrinth floor exceeds the radar wall pool.'); }
+            if (count($floor['cells']) > RADAR_LABYRINTH_TILES) { throw new InvalidArgumentException('A baked labyrinth floor exceeds the radar floor pool.'); }
         }
         $t['MazeFloorEnd'][] = count($t['FloorZ']);
     }
@@ -106,23 +125,32 @@ function AddRadarLabyrinthWidgets(RadarWidgetBuilder $b, callable $font, array $
     $b->scalar('Float', 'SSRadarViewRadiusCm', 10000);
     foreach (['SSRadarWallAX', 'SSRadarWallAY', 'SSRadarWallBX', 'SSRadarWallBY', 'SSRadarMarkX', 'SSRadarMarkY'] as $n) { $b->arrayField('Float', $n, []); }
     foreach (['SSRadarWallKinds', 'SSRadarMarkKinds'] as $n) { $b->arrayField('Int', $n, []); }
-    foreach (['SSRadarHoleX', 'SSRadarHoleY'] as $n) { $b->arrayField('Float', $n, []); }
-    $b->arrayField('Int', 'SSRadarMazeCovered', []);
-    foreach (['SSRadarMazeYaw' => 0, 'SSRadarMazeCellCm' => 0] as $n => $v) { $b->scalar('Float', $n, $v); }
-    $b->scalar('Int', 'SSRadarMazeHolesShown', 0);
-    // Drops draw first, so walls and markers stay on top of them.
+    foreach (['SSRadarTileX', 'SSRadarTileY'] as $n) { $b->arrayField('Float', $n, []); }
+    foreach (['SSRadarTileLen', 'SSRadarMazeCovered'] as $n) { $b->arrayField('Int', $n, []); }
+    foreach (['SSRadarMazeYaw' => 0, 'SSRadarMazeCellCm' => 0, 'SSRadarMazeCellYCm' => 0, 'SSRadarMazeCX' => 0, 'SSRadarMazeCY' => 0, 'SSRadarMazeFitCm' => 0] as $n => $v) { $b->scalar('Float', $n, $v); }
+    $b->scalar('Int', 'SSRadarMazeTilesShown', 0);
+    // The floor draws first, so walls and markers stay on top of it.
     $square = FilterStruct('Brush', 'SlateBrush', [FilterVector('ImageSize', 10, 10)]);
-    for ($k = 0; $k < RADAR_LABYRINTH_HOLES; $k++) {
-        $b->child('Image', 'SSRadarHole' . $k, [FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed'), $square], 108, 108, 10, 10);
+    for ($k = 0; $k < RADAR_LABYRINTH_TILES; $k++) {
+        $b->child('Image', 'SSRadarTile' . $k, [FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed'), $square], 108, 108, 10, 10);
     }
     $bar = FilterStruct('Brush', 'SlateBrush', [FilterVector('ImageSize', 100, 3)]);
     for ($k = 0; $k < RADAR_LABYRINTH_WALLS; $k++) {
         $b->child('Image', 'SSRadarWall' . $k, [FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed'), $bar], 108, 108, 100, 3);
     }
+    // The way up, in the gold the compass uses for what to head for.
+    $gold = FilterStruct('SpecifiedColor', 'LinearColor', [(object)['$type' => 'UAssetAPI.PropertyTypes.Structs.LinearColorPropertyData, UAssetAPI', 'Name' => 'SpecifiedColor',
+        'Value' => (object)['$type' => 'UAssetAPI.UnrealTypes.FLinearColor, UAssetAPI', 'R' => 1.0, 'G' => 0.82, 'B' => 0.32, 'A' => 1.0]]]);
+    // A dark shadow keeps the mark readable over pale walls and floor.
+    $shadow = FilterStruct('ShadowColorAndOpacity', 'LinearColor', [(object)['$type' => 'UAssetAPI.PropertyTypes.Structs.LinearColorPropertyData, UAssetAPI', 'Name' => 'ShadowColorAndOpacity',
+        'Value' => (object)['$type' => 'UAssetAPI.UnrealTypes.FLinearColor, UAssetAPI', 'R' => 0.0, 'G' => 0.0, 'B' => 0.0, 'A' => 0.9]]]);
+    foreach (['ShadowOffset', 'ShadowColorAndOpacity'] as $name) { $b->name($name); }
     for ($k = 0; $k < RADAR_LABYRINTH_MARKS; $k++) {
-        $b->child('TextBlock', 'SSRadarMazeMark' . $k, [OverlayText('Text', ''), $font(11), FilterEnum('Justification', 'ETextJustify', 'Center'), FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed')], 108, 108, 14, 16);
+        $b->child('TextBlock', 'SSRadarMazeMark' . $k, [OverlayText('Text', '^'), $font(18), FilterEnum('Justification', 'ETextJustify', 'Center'),
+            FilterStruct('ColorAndOpacity', 'SlateColor', [$gold]), FilterVector('ShadowOffset', 1.5, 1.5), $shadow,
+            FilterEnum('Visibility', 'ESlateVisibility', 'Collapsed')], 108, 108, 22, 26);
     }
-    foreach (['SSRadarWallBars' => 'Image', 'SSRadarMarkTexts' => 'TextBlock', 'SSRadarHoleImages' => 'Image'] as $n => $class) {
+    foreach (['SSRadarWallBars' => 'Image', 'SSRadarMarkTexts' => 'TextBlock', 'SSRadarTileImages' => 'Image'] as $n => $class) {
         $b->arrayField('Object', $n, []);
         $b->class->LoadedProperties[array_key_last($b->class->LoadedProperties)]->Inner->PropertyClass = OverlayImport($b->asset, $class, $b->native['UMG'], '/Script/CoreUObject', 'Class');
     }
@@ -160,7 +188,7 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
     // Widget fields bind during Initialize; collect them into arrays once so render can loop.
     $init = [$unless($math('EqualEqual_IntInt', $array('Array_Length', $state('SSRadarWallBars')), $i(0)), 'Done')];
     for ($k = 0; $k < RADAR_LABYRINTH_WALLS; $k++) { $init[] = $array('Array_Add', $state('SSRadarWallBars'), $state('SSRadarWall' . $k)); }
-    for ($k = 0; $k < RADAR_LABYRINTH_HOLES; $k++) { $init[] = $array('Array_Add', $state('SSRadarHoleImages'), $state('SSRadarHole' . $k)); }
+    for ($k = 0; $k < RADAR_LABYRINTH_TILES; $k++) { $init[] = $array('Array_Add', $state('SSRadarTileImages'), $state('SSRadarTile' . $k)); }
     for ($k = 0; $k < RADAR_LABYRINTH_MARKS; $k++) { $init[] = $array('Array_Add', $state('SSRadarMarkTexts'), $state('SSRadarMazeMark' . $k)); }
     $init[] = ['label' => 'Done'];
     $b->define('SSRadarInitMaze', [], [], $init);
@@ -198,7 +226,7 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
             ['label' => $tag . 'Next'], $let('K', $math('Add_IntInt', $l('K'), $i(1))), $jump($tag . 'Loop'), ['label' => $tag . 'Done']];
     };
     $clearArrays = array_map(static fn(string $n): object => $array('Array_Clear', $state($n)),
-        ['SSRadarWallAX', 'SSRadarWallAY', 'SSRadarWallBX', 'SSRadarWallBY', 'SSRadarWallKinds', 'SSRadarMarkX', 'SSRadarMarkY', 'SSRadarMarkKinds', 'SSRadarHoleX', 'SSRadarHoleY']);
+        ['SSRadarWallAX', 'SSRadarWallAY', 'SSRadarWallBX', 'SSRadarWallBY', 'SSRadarWallKinds', 'SSRadarMarkX', 'SSRadarMarkY', 'SSRadarMarkKinds', 'SSRadarTileX', 'SSRadarTileY', 'SSRadarTileLen']);
     $cellList = $member('MirrorMazeCell', 'adjacentCells', $l('Cell'));
     $px = FilterVariable($fn, 'PlayerX'); $py = FilterVariable($fn, 'PlayerY'); $pz = FilterVariable($fn, 'PlayerZ');
     $inside = static fn(string $axis): object => $math('LessEqual_FloatFloat', $math('Abs', $comp('Local', $axis)),
@@ -262,17 +290,22 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
         $set('SSRadarMaze', $l('Maze')), $set('SSRadarMazeFloor', $l('Floor')), $set('SSRadarMazeFloors', $l('Floors')), $set('SSRadarMazeInstances', $l('Count')), $set('SSRadarMazeSlot', $i(-1)),
         $set('SSRadarMazeAge', $i(0)),
         ...$walls('clearWallInstancedStaticMesh', 0), ...$walls('opaqueWallInstancedStaticMesh', 1),
-        // One cell edge in world units and the maze's yaw, for drawing drop squares.
+        // A cell's two edges in world units and the maze's yaw, for drawing floor cells.
         $let('Origin', $math('TransformLocation', $l('Xf'), $vec($f(0), $f(0), $f(0)))),
         $let('B', $math('TransformLocation', $l('Xf'), $vec($comp('Size', 'X'), $f(0), $f(0)))),
         $set('SSRadarMazeCellCm', $math('VSizeXY', $math('Subtract_VectorVector', $l('B'), $l('Origin')))),
         $set('SSRadarMazeYaw', $math('DegAtan2', $math('Subtract_FloatFloat', $comp('B', 'Y'), $comp('Origin', 'Y')), $math('Subtract_FloatFloat', $comp('B', 'X'), $comp('Origin', 'X')))),
-        $unless($math('Greater_IntInt', $l('Floor'), $i(0)), 'HolesDone'),
-        $let('Comp', $field($l('Maze'), 'MirrorMazePuzzle', 'ceilingInstancedStaticMesh')),
-        $unless($valid($l('Comp')), 'HolesDone'),
+        $let('B', $math('TransformLocation', $l('Xf'), $vec($f(0), $comp('Size', 'Y'), $f(0)))),
+        $set('SSRadarMazeCellYCm', $math('VSizeXY', $math('Subtract_VectorVector', $l('B'), $l('Origin')))),
         $array('Array_Clear', $state('SSRadarMazeCovered')),
         $array('Array_Resize', $state('SSRadarMazeCovered'), $math('Multiply_IntInt', $dim('X'), $dim('Y'))),
         $let('One', $i(1)),
+        // The ground floor, and a maze without ceiling tiles, is floor throughout.
+        $let('All', $bool(true)),
+        $unless($math('Greater_IntInt', $l('Floor'), $i(0)), 'CeilingDone'),
+        $let('Comp', $field($l('Maze'), 'MirrorMazePuzzle', 'ceilingInstancedStaticMesh')),
+        $unless($valid($l('Comp')), 'CeilingDone'),
+        $let('All', $bool(false)),
         $let('N', $b->method($l('Comp'), 'InstancedStaticMeshComponent', 'GetInstanceCount', [], FilterPointer($fn, 'N'))),
         $let('K', $i(0)), ['label' => 'CeilingLoop'],
         $unless($math('Less_IntInt', $l('K'), $l('N')), 'CeilingDone'),
@@ -289,21 +322,22 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
         $array('Array_Set', $state('SSRadarMazeCovered'), $l('Index'), $l('One'), FilterExpr('False')),
         ['label' => 'CeilingNext'], $let('K', $math('Add_IntInt', $l('K'), $i(1))), $jump('CeilingLoop'),
         ['label' => 'CeilingDone'],
-        $let('IY', $i(0)), ['label' => 'HoleRow'],
-        $unless($math('Less_IntInt', $l('IY'), $dim('Y')), 'HolesDone'),
-        $let('IX', $i(0)), ['label' => 'HoleColumn'],
-        $unless($math('Less_IntInt', $l('IX'), $dim('X')), 'HoleRowNext'),
+        $let('IY', $i(0)), ['label' => 'TileRow'],
+        $unless($math('Less_IntInt', $l('IY'), $dim('Y')), 'TilesDone'),
+        $let('IX', $i(0)), ['label' => 'TileColumn'],
+        $unless($math('Less_IntInt', $l('IX'), $dim('X')), 'TileRowNext'),
         $array('Array_Get', $state('SSRadarMazeCovered'), $math('Add_IntInt', $math('Multiply_IntInt', $l('IY'), $dim('X')), $l('IX')), $l('Covered')),
-        $unless($math('EqualEqual_IntInt', $l('Covered'), $i(0)), 'HoleNext'),
+        $unless($math('BooleanOR', $l('All'), $math('EqualEqual_IntInt', $l('Covered'), $i(1))), 'TileNext'),
         $let('Origin', $math('TransformLocation', $l('Xf'), $vec(
             $math('Multiply_FloatFloat', $math('Subtract_FloatFloat', $math('Add_FloatFloat', $math('Conv_IntToFloat', $l('IX')), $f(0.5)), $math('Multiply_FloatFloat', $math('Conv_IntToFloat', $dim('X')), $f(0.5))), $comp('Size', 'X')),
             $math('Multiply_FloatFloat', $math('Subtract_FloatFloat', $math('Add_FloatFloat', $math('Conv_IntToFloat', $l('IY')), $f(0.5)), $math('Multiply_FloatFloat', $math('Conv_IntToFloat', $dim('Y')), $f(0.5))), $comp('Size', 'Y')),
             $math('Multiply_FloatFloat', $math('Conv_IntToFloat', $l('Floor')), $comp('Size', 'Z'))))),
-        $let('Value', $comp('Origin', 'X')), $array('Array_Add', $state('SSRadarHoleX'), $l('Value')),
-        $let('Value', $comp('Origin', 'Y')), $array('Array_Add', $state('SSRadarHoleY'), $l('Value')),
-        ['label' => 'HoleNext'], $let('IX', $math('Add_IntInt', $l('IX'), $i(1))), $jump('HoleColumn'),
-        ['label' => 'HoleRowNext'], $let('IY', $math('Add_IntInt', $l('IY'), $i(1))), $jump('HoleRow'),
-        ['label' => 'HolesDone'],
+        $let('Value', $comp('Origin', 'X')), $array('Array_Add', $state('SSRadarTileX'), $l('Value')),
+        $let('Value', $comp('Origin', 'Y')), $array('Array_Add', $state('SSRadarTileY'), $l('Value')),
+        $array('Array_Add', $state('SSRadarTileLen'), $l('One')),
+        ['label' => 'TileNext'], $let('IX', $math('Add_IntInt', $l('IX'), $i(1))), $jump('TileColumn'),
+        ['label' => 'TileRowNext'], $let('IY', $math('Add_IntInt', $l('IY'), $i(1))), $jump('TileRow'),
+        ['label' => 'TilesDone'],
         $let('I', $i(0)), ['label' => 'CellLoop'],
         $unless($math('Less_IntInt', $l('I'), $l('Cells')), 'CellDone'),
         $array('Array_Get', $field($l('Maze'), 'MirrorMazePuzzle', 'generatedMaze'), $l('I'), $l('Cell')),
@@ -311,23 +345,26 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
         $let('J', $i(0)), ['label' => 'LinkLoop'],
         $unless($math('Less_IntInt', $l('J'), $array('Array_Length', $cellList)), 'CellNext'),
         $array('Array_Get', unserialize(serialize($cellList)), $l('J'), $l('Coord')),
+        // Only the way up is marked: the way down is a gap in the floor.
         $let('Kind', $i(1)),
-        $unless($math('EqualEqual_IntInt', $member('IntVector', 'Z', $l('Coord')), $math('Add_IntInt', $l('Floor'), $i(1))), 'Down'), $jump('Mark'),
-        ['label' => 'Down'], $let('Kind', $i(2)),
-        $unless($math('EqualEqual_IntInt', $member('IntVector', 'Z', $l('Coord')), $math('Subtract_IntInt', $l('Floor'), $i(1))), 'LinkNext'),
-        ['label' => 'Mark'],
+        $unless($math('EqualEqual_IntInt', $member('IntVector', 'Z', $l('Coord')), $math('Add_IntInt', $l('Floor'), $i(1))), 'LinkNext'),
         $let('Origin', $math('TransformLocation', $l('Xf'), $vec($centre('X', 'posX'), $centre('Y', 'posY'), $math('Multiply_FloatFloat', $math('Conv_IntToFloat', $l('Floor')), $comp('Size', 'Z'))))),
         $let('Value', $comp('Origin', 'X')), $array('Array_Add', $state('SSRadarMarkX'), $l('Value')),
         $let('Value', $comp('Origin', 'Y')), $array('Array_Add', $state('SSRadarMarkY'), $l('Value')),
         $array('Array_Add', $state('SSRadarMarkKinds'), $l('Kind')),
         ['label' => 'LinkNext'], $let('J', $math('Add_IntInt', $l('J'), $i(1))), $jump('LinkLoop'),
         ['label' => 'CellNext'], $let('I', $math('Add_IntInt', $l('I'), $i(1))), $jump('CellLoop'), ['label' => 'CellDone'],
-        // Player-centred view must reach the far corner from anywhere inside: twice the half-diagonal.
+        // The floor's circle: the actor's position and the grid's half-diagonal.
         $let('Origin', $b->method($l('Maze'), 'Actor', 'K2_GetActorLocation', [], FilterPointer($fn, 'Origin'))),
         $let('A', $math('TransformLocation', $l('Xf'), $vec($math('Multiply_FloatFloat', $math('Conv_IntToFloat', $dim('X')), $math('Multiply_FloatFloat', $comp('Size', 'X'), $f(0.5))),
             $math('Multiply_FloatFloat', $math('Conv_IntToFloat', $dim('Y')), $math('Multiply_FloatFloat', $comp('Size', 'Y'), $f(0.5))), $f(0)))),
-        $set('SSRadarMazeRadiusCm', $math('Multiply_FloatFloat', $math('VSizeXY', $math('Subtract_VectorVector', $l('A'), $l('Origin'))), $f(2))),
+        $set('SSRadarMazeCX', $comp('Origin', 'X')), $set('SSRadarMazeCY', $comp('Origin', 'Y')),
+        $set('SSRadarMazeFitCm', $math('Add_FloatFloat', $math('VSizeXY', $math('Subtract_VectorVector', $l('A'), $l('Origin'))), $f(RADAR_LABYRINTH_FIT_MARGIN))),
         ['label' => 'Fresh'],
+        // Player-centred view that just reaches the far side of the floor.
+        $let('DX', $math('Subtract_FloatFloat', $px, $state('SSRadarMazeCX'))), $let('DY', $math('Subtract_FloatFloat', $py, $state('SSRadarMazeCY'))),
+        $set('SSRadarMazeRadiusCm', $math('Add_FloatFloat', $state('SSRadarMazeFitCm'),
+            $math('Sqrt', $math('Add_FloatFloat', $math('Multiply_FloatFloat', $l('DX'), $l('DX')), $math('Multiply_FloatFloat', $l('DY'), $l('DY')))))),
         $set('SSRadarMazeAge', $math('Add_IntInt', $state('SSRadarMazeAge'), $i(1))),
         $setBool('SSRadarMazeActive', $bool(true)),
         $b->method($state('SSRadarRange'), 'TextBlock', 'SetText', [$b->call('KismetTextLibrary', 'Conv_StringToText', [$b->call('KismetStringLibrary', 'Concat_StrStr', [
@@ -377,12 +414,13 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
         ...array_merge(...array_map(static fn(string $part): array => [$array('Array_Get', $state('SSRadarHmWall' . $part), $l('K'), $l('Value')), $array('Array_Add', $state('SSRadarWall' . $part), $l('Value'))], ['AX', 'AY', 'BX', 'BY'])),
         $array('Array_Get', $state('SSRadarHmWallKind'), $l('K'), $l('Kind')), $array('Array_Add', $state('SSRadarWallKinds'), $l('Kind')),
         $let('K', $math('Add_IntInt', $l('K'), $i(1))), $jump('HmWall'), ['label' => 'HmWallDone'],
-        $array('Array_Get', $state('SSRadarHmFloorHoleStart'), $l('Index'), $l('K')), $array('Array_Get', $state('SSRadarHmFloorHoleEnd'), $l('Index'), $l('N')),
-        ['label' => 'HmHole'], $unless($math('Less_IntInt', $l('K'), $l('N')), 'HmHoleDone'),
-        $array('Array_Get', $state('SSRadarHmHoleX'), $l('K'), $l('Value')), $array('Array_Add', $state('SSRadarHoleX'), $l('Value')),
-        $array('Array_Get', $state('SSRadarHmHoleY'), $l('K'), $l('Value')), $array('Array_Add', $state('SSRadarHoleY'), $l('Value')),
-        $let('K', $math('Add_IntInt', $l('K'), $i(1))), $jump('HmHole'), ['label' => 'HmHoleDone'],
-        // Up/down markers from the baked jump pads.
+        $array('Array_Get', $state('SSRadarHmFloorTileStart'), $l('Index'), $l('K')), $array('Array_Get', $state('SSRadarHmFloorTileEnd'), $l('Index'), $l('N')),
+        ['label' => 'HmTile'], $unless($math('Less_IntInt', $l('K'), $l('N')), 'HmTileDone'),
+        $array('Array_Get', $state('SSRadarHmTileX'), $l('K'), $l('Value')), $array('Array_Add', $state('SSRadarTileX'), $l('Value')),
+        $array('Array_Get', $state('SSRadarHmTileY'), $l('K'), $l('Value')), $array('Array_Add', $state('SSRadarTileY'), $l('Value')),
+        $array('Array_Get', $state('SSRadarHmTileLen'), $l('K'), $l('Kind')), $array('Array_Add', $state('SSRadarTileLen'), $l('Kind')),
+        $let('K', $math('Add_IntInt', $l('K'), $i(1))), $jump('HmTile'), ['label' => 'HmTileDone'],
+        // Up markers from the baked jump pads.
         $array('Array_Get', $state('SSRadarHmFloorMarkStart'), $l('Index'), $l('K')), $array('Array_Get', $state('SSRadarHmFloorMarkEnd'), $l('Index'), $l('N')),
         ['label' => 'HmMark'], $unless($math('Less_IntInt', $l('K'), $l('N')), 'HmMarkDone'),
         $array('Array_Get', $state('SSRadarHmMarkX'), $l('K'), $l('Value')), $array('Array_Add', $state('SSRadarMarkX'), $l('Value')),
@@ -390,8 +428,10 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
         $array('Array_Get', $state('SSRadarHmMarkKind'), $l('K'), $l('Kind')), $array('Array_Add', $state('SSRadarMarkKinds'), $l('Kind')),
         $let('K', $math('Add_IntInt', $l('K'), $i(1))), $jump('HmMark'), ['label' => 'HmMarkDone'],
         $array('Array_Get', $state('SSRadarHmMazeYaw'), $l('M'), $l('Value')), $set('SSRadarMazeYaw', $l('Value')),
-        $array('Array_Get', $state('SSRadarHmMazeCell'), $l('M'), $l('Value')), $set('SSRadarMazeCellCm', $l('Value')),
-        $array('Array_Get', $state('SSRadarHmFloorView'), $l('Index'), $l('Value')), $set('SSRadarMazeRadiusCm', $l('Value')),
+        $array('Array_Get', $state('SSRadarHmMazeCell'), $l('M'), $l('Value')), $set('SSRadarMazeCellCm', $l('Value')), $set('SSRadarMazeCellYCm', $l('Value')),
+        $array('Array_Get', $state('SSRadarHmFloorCX'), $l('Index'), $l('Value')), $set('SSRadarMazeCX', $l('Value')),
+        $array('Array_Get', $state('SSRadarHmFloorCY'), $l('Index'), $l('Value')), $set('SSRadarMazeCY', $l('Value')),
+        $array('Array_Get', $state('SSRadarHmFloorFit'), $l('Index'), $l('Value')), $set('SSRadarMazeFitCm', $l('Value')),
         $jump('Fresh'),
         ['label' => 'Inactive'], $unless($state('SSRadarMazeActive'), 'Done'),
         $set('SSRadarMazeSlot', $i(-1)),
@@ -403,7 +443,7 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
     ];
     $b->define('SSRadarRefreshMaze', ['PlayerX' => 'Float', 'PlayerY' => 'Float', 'PlayerZ' => 'Float'], [
         'Player' => 'Object', 'PuzzleComponent' => 'Object', 'Maze' => 'Object', 'Comp' => 'Object', 'Cells' => 'Int', 'Floors' => 'Int', 'Floor' => 'Int', 'Count' => 'Int',
-        'N' => 'Int', 'K' => 'Int', 'I' => 'Int', 'J' => 'Int', 'Kind' => 'Int', 'Ok' => 'Bool', 'Value' => 'Float', 'One' => 'Int', 'IX' => 'Int', 'IY' => 'Int', 'Index' => 'Int', 'Covered' => 'Int',
+        'N' => 'Int', 'K' => 'Int', 'I' => 'Int', 'J' => 'Int', 'Kind' => 'Int', 'Ok' => 'Bool', 'Value' => 'Float', 'One' => 'Int', 'IX' => 'Int', 'IY' => 'Int', 'Index' => 'Int', 'Covered' => 'Int', 'All' => 'Bool',
         'M' => 'Int', 'DX' => 'Float', 'DY' => 'Float', 'LX' => 'Float', 'LY' => 'Float',
         'Size' => 'Struct', 'Dims' => 'Struct', 'Xf' => 'Struct', 'WallXf' => 'Struct', 'Local' => 'Struct', 'Origin' => 'Struct', 'A' => 'Struct', 'B' => 'Struct', 'Cell' => 'Struct', 'Coord' => 'Struct',
     ], $refresh);
@@ -425,6 +465,13 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
         $localCall('SSRadarInitMaze'),
         $let('Sin', $math('DegSin', $state('SSRadarYaw'))), $let('Cos', $math('DegCos', $state('SSRadarYaw'))),
         $let('Scale', $math('Divide_FloatFloat', $f(96), $state('SSRadarViewRadiusCm'))),
+        // Wall lines are a fifth of a cell thick on screen, between 1 px and the bar's own 3 px.
+        $let('Thick', $math('FClamp', $mul($mul($math('FMin', $state('SSRadarMazeCellCm'), $state('SSRadarMazeCellYCm')), $l('Scale')), $f(0.2 / 3)), $f(1 / 3), $f(1))),
+        // The player's arrow shrinks, down to half, where a cell is narrower on screen than the arrow.
+        $let('Head', $f(1)),
+        $unless($state('SSRadarMazeActive'), 'Headed'),
+        $let('Head', $math('FClamp', $mul($mul($math('FMin', $state('SSRadarMazeCellCm'), $state('SSRadarMazeCellYCm')), $l('Scale')), $f(1 / 16)), $f(0.5), $f(1))),
+        ['label' => 'Headed'], $b->method($state('SSRadarHeading'), 'Widget', 'SetRenderScale', [$math('MakeVector2D', $l('Head'), $l('Head'))]),
         $let('Count', $i(0)),
         $unless($state('SSRadarMazeActive'), 'Walls'),
         $let('Count', $math('Min', $array('Array_Length', $state('SSRadarWallAX')), $i(RADAR_LABYRINTH_WALLS))),
@@ -440,7 +487,7 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
         ...$screen('AX', 'AY', 'SAX', 'SAY'), ...$screen('BX', 'BY', 'SBX', 'SBY'),
         $let('DX', $sub($l('SBX'), $l('SAX'))), $let('DY', $sub($l('SBY'), $l('SAY'))),
         $b->method($l('Bar'), 'Widget', 'SetRenderTranslation', [$math('MakeVector2D', $mul($math('Add_FloatFloat', $l('SAX'), $l('SBX')), $f(0.5)), $mul($math('Add_FloatFloat', $l('SAY'), $l('SBY')), $f(0.5)))]),
-        $b->method($l('Bar'), 'Widget', 'SetRenderScale', [$math('MakeVector2D', $mul($math('Sqrt', $math('Add_FloatFloat', $mul($l('DX'), $l('DX')), $mul($l('DY'), $l('DY')))), $f(0.01)), $f(1))]),
+        $b->method($l('Bar'), 'Widget', 'SetRenderScale', [$math('MakeVector2D', $mul($math('Sqrt', $math('Add_FloatFloat', $mul($l('DX'), $l('DX')), $mul($l('DY'), $l('DY')))), $f(0.01)), $l('Thick'))]),
         $b->method($l('Bar'), 'Widget', 'SetRenderTransformAngle', [$math('DegAtan2', $l('DY'), $l('DX'))]),
         $unless($math('EqualEqual_IntInt', $l('Kind'), $i(1)), 'Glass'),
         $b->method($l('Bar'), 'Image', 'SetColorAndOpacity', [$math('MakeColor', $f(1), $f(1), $f(1), $f(0.95))]), $jump('Colored'),
@@ -459,44 +506,43 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
         $unless($valid($l('Text')), 'MarkNext'),
         $unless($math('Less_IntInt', $l('K'), $l('Count')), 'MarkHide'),
         $array('Array_Get', $state('SSRadarMarkX'), $l('K'), $l('AX')), $array('Array_Get', $state('SSRadarMarkY'), $l('K'), $l('AY')),
-        $array('Array_Get', $state('SSRadarMarkKinds'), $l('K'), $l('Kind')),
         ...$screen('AX', 'AY', 'SAX', 'SAY'),
         $b->method($l('Text'), 'Widget', 'SetRenderTranslation', [$math('MakeVector2D', $l('SAX'), $l('SAY'))]),
-        $unless($math('EqualEqual_IntInt', $l('Kind'), $i(1)), 'MarkDown'),
-        $b->method($l('Text'), 'TextBlock', 'SetText', [$b->call('KismetTextLibrary', 'Conv_StringToText', [$str('^')])]), $jump('MarkShow'),
-        ['label' => 'MarkDown'], $b->method($l('Text'), 'TextBlock', 'SetText', [$b->call('KismetTextLibrary', 'Conv_StringToText', [$str('v')])]),
-        ['label' => 'MarkShow'], $visibility('Text', 3), $jump('MarkNext'),
+        $visibility('Text', 3), $jump('MarkNext'),
         ['label' => 'MarkHide'], $visibility('Text', 1),
         ['label' => 'MarkNext'], $let('K', $math('Add_IntInt', $l('K'), $i(1))), $jump('MarkLoop'),
         ['label' => 'MarkDone'], $set('SSRadarMazeMarksShown', $l('Count')),
         $let('Count', $i(0)),
-        $unless($state('SSRadarMazeActive'), 'Holes'),
-        $let('Count', $math('Min', $array('Array_Length', $state('SSRadarHoleX')), $i(RADAR_LABYRINTH_HOLES))),
-        ['label' => 'Holes'], $let('Limit', $math('Max', $l('Count'), $state('SSRadarMazeHolesShown'))),
+        $unless($state('SSRadarMazeActive'), 'Tiles'),
+        $let('Count', $math('Min', $array('Array_Length', $state('SSRadarTileX')), $i(RADAR_LABYRINTH_TILES))),
+        ['label' => 'Tiles'], $let('Limit', $math('Max', $l('Count'), $state('SSRadarMazeTilesShown'))),
         // Screen angle of the maze's X axis, projected like the walls.
         $let('DX', $math('DegCos', $state('SSRadarMazeYaw'))), $let('DY', $math('DegSin', $state('SSRadarMazeYaw'))),
         $let('Angle', $math('DegAtan2', $math('Multiply_FloatFloat', $math('Add_FloatFloat', $mul($l('DX'), $l('Cos')), $mul($l('DY'), $l('Sin'))), $f(-1)),
             $sub($mul($l('DY'), $l('Cos')), $mul($l('DX'), $l('Sin'))))),
-        $let('Side', $mul($mul($state('SSRadarMazeCellCm'), $l('Scale')), $f(0.08))),
-        $let('K', $i(0)), ['label' => 'HoleLoop'],
-        $unless($math('Less_IntInt', $l('K'), $l('Limit')), 'HoleDone'),
-        $array('Array_Get', $state('SSRadarHoleImages'), $l('K'), $l('Bar')),
-        $unless($valid($l('Bar')), 'HoleNext'),
-        $unless($math('Less_IntInt', $l('K'), $l('Count')), 'HoleHide'),
-        $array('Array_Get', $state('SSRadarHoleX'), $l('K'), $l('AX')), $array('Array_Get', $state('SSRadarHoleY'), $l('K'), $l('AY')),
+        // A cell's edges on screen, as scales of the 10 px square. Each piece is drawn a pixel larger and
+        // opaque, so neighbours leave no seam and their overlap doesn't show.
+        $let('Side', $mul($mul($state('SSRadarMazeCellCm'), $l('Scale')), $f(0.1))), $let('SideY', $math('Add_FloatFloat', $mul($mul($state('SSRadarMazeCellYCm'), $l('Scale')), $f(0.1)), $f(0.1))),
+        $let('K', $i(0)), ['label' => 'TileLoop'],
+        $unless($math('Less_IntInt', $l('K'), $l('Limit')), 'TileDone'),
+        $array('Array_Get', $state('SSRadarTileImages'), $l('K'), $l('Bar')),
+        $unless($valid($l('Bar')), 'TileNext'),
+        $unless($math('Less_IntInt', $l('K'), $l('Count')), 'TileHide'),
+        $array('Array_Get', $state('SSRadarTileX'), $l('K'), $l('AX')), $array('Array_Get', $state('SSRadarTileY'), $l('K'), $l('AY')),
+        $array('Array_Get', $state('SSRadarTileLen'), $l('K'), $l('Kind')),
         ...$screen('AX', 'AY', 'SAX', 'SAY'),
         $b->method($l('Bar'), 'Widget', 'SetRenderTranslation', [$math('MakeVector2D', $l('SAX'), $l('SAY'))]),
-        $b->method($l('Bar'), 'Widget', 'SetRenderScale', [$math('MakeVector2D', $l('Side'), $l('Side'))]),
+        $b->method($l('Bar'), 'Widget', 'SetRenderScale', [$math('MakeVector2D', $math('Add_FloatFloat', $mul($l('Side'), $math('Conv_IntToFloat', $l('Kind'))), $f(0.1)), $l('SideY'))]),
         $b->method($l('Bar'), 'Widget', 'SetRenderTransformAngle', [$l('Angle')]),
-        $b->method($l('Bar'), 'Image', 'SetColorAndOpacity', [$math('MakeColor', $f(1), $f(0.3), $f(0.2), $f(0.55))]),
-        $visibility('Bar', 3), $jump('HoleNext'),
-        ['label' => 'HoleHide'], $visibility('Bar', 1),
-        ['label' => 'HoleNext'], $let('K', $math('Add_IntInt', $l('K'), $i(1))), $jump('HoleLoop'),
-        ['label' => 'HoleDone'], $set('SSRadarMazeHolesShown', $l('Count')),
+        $b->method($l('Bar'), 'Image', 'SetColorAndOpacity', [$math('MakeColor', $f(0.11), $f(0.17), $f(0.19), $f(1))]),
+        $visibility('Bar', 3), $jump('TileNext'),
+        ['label' => 'TileHide'], $visibility('Bar', 1),
+        ['label' => 'TileNext'], $let('K', $math('Add_IntInt', $l('K'), $i(1))), $jump('TileLoop'),
+        ['label' => 'TileDone'], $set('SSRadarMazeTilesShown', $l('Count')),
     ];
     $b->define('SSRadarRenderMaze', [], ['Sin' => 'Float', 'Cos' => 'Float', 'Scale' => 'Float', 'Count' => 'Int', 'Limit' => 'Int', 'K' => 'Int', 'Kind' => 'Int', 'Bar' => 'Object', 'Text' => 'Object',
         'AX' => 'Float', 'AY' => 'Float', 'BX' => 'Float', 'BY' => 'Float', 'SAX' => 'Float', 'SAY' => 'Float', 'SBX' => 'Float', 'SBY' => 'Float', 'DX' => 'Float', 'DY' => 'Float',
-        'Angle' => 'Float', 'Side' => 'Float'], $render);
+        'Angle' => 'Float', 'Side' => 'Float', 'SideY' => 'Float', 'Thick' => 'Float', 'Head' => 'Float'], $render);
     $b->native['Image'] = OverlayImport($b->asset, 'Image', $b->native['UMG'], '/Script/CoreUObject', 'Class');
     $b->native['TextBlock'] = OverlayImport($b->asset, 'TextBlock', $b->native['UMG'], '/Script/CoreUObject', 'Class');
     $patch($fn, ['Bar' => 'Image', 'Text' => 'TextBlock']);
@@ -507,10 +553,10 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
         'fallback' => 'without a Hub maze in the worker list, the first Hub MirrorMazePuzzle whose actor-frame bounds contain the player (solved or not started); candidates refreshed every 20 ticks',
         'cellSizeSpace' => 'world units including actor scale; divided by GetActorScale3D for actor-frame maths',
         'wallSources' => ['clearWallInstancedStaticMesh' => 'glass', 'opaqueWallInstancedStaticMesh' => 'opaque'], 'wallMeshSpanUnits' => 100,
-        'wallFloorRule' => 'Round(local wall origin Z / cellSize.Z) == player floor', 'markers' => 'adjacentCells with Z = floor +/- 1',
-        'holes' => 'cells of the current floor (above ground) with no ceilingInstancedStaticMesh instance at (floor - 0.5) * cell height; drawn as red squares beneath walls',
-        'holePool' => RADAR_LABYRINTH_HOLES,
-        'viewRadius' => 'twice the maze half-diagonal while active; radar zoom otherwise', 'wallPool' => RADAR_LABYRINTH_WALLS, 'markerPool' => RADAR_LABYRINTH_MARKS,
+        'wallFloorRule' => 'Round(local wall origin Z / cellSize.Z) == player floor', 'markers' => 'adjacentCells with Z = floor + 1',
+        'floorCells' => 'every cell of the ground floor; above it, the cells with a ceilingInstancedStaticMesh instance at (floor - 0.5) * cell height; drawn beneath walls, so a drop stays dark',
+        'floorPool' => RADAR_LABYRINTH_TILES,
+        'viewRadius' => 'while active, the distance from the player to the floor centre plus the floor radius and a margin; radar zoom otherwise', 'wallPool' => RADAR_LABYRINTH_WALLS, 'markerPool' => RADAR_LABYRINTH_MARKS,
         'searchEveryTicks' => RADAR_LABYRINTH_REBUILD_TICKS, 'rebuildEveryTicks' => RADAR_LABYRINTH_REFRESH_TICKS, 'shownWithoutSelectedTypes' => true,
-        'handmade' => ['source' => 'build-time bake (labyrinth_bake.php)', 'tables' => 'SSRadarHm*', 'selection' => 'first baked maze whose oriented bounding volumes contain the player; highest baked floor at or below the player', 'slotField' => 'SSRadarMazeSlot']];
+        'handmade' => ['source' => 'build-time bake (labyrinth_bake.php)', 'tables' => 'SSRadarHm*', 'selection' => 'first baked maze whose oriented bounding volumes, raised at the top by the standing allowance, contain the player; highest baked floor at or below the player', 'slotField' => 'SSRadarMazeSlot']];
 }

@@ -14,17 +14,43 @@ require_once dirname(__DIR__) . '/lib/uasset.php';
  * BoundingVolumes (box components) enclose exactly its own pieces, so they clip one maze from its
  * neighbours. The game streams the levels in a headless run; a driver actor dumps the maze actors,
  * every cube instance and every jump pad into the pass-map URL, which the engine log records.
- * Jump pads are the way up: a pad gets '^' on its floor and, when the floor above is open over it,
- * that hole gets 'v' (the shaft you came up through), as Hub labyrinths mark their vertical links.
+ * Jump pads are the way up: a pad gets '^' on its floor, as Hub labyrinths mark their links up.
+ *
+ * A maze of open walkways also stands on scenery that isn't made of panels (the Glass Temple's final
+ * labyrinth runs over the temple's stone floors), so the driver traces straight down through every
+ * bounding volume on a lattice and dumps each surface it meets; the bake reads the ground from that.
  */
-const LABYRINTH_BAKE_VERSION = 2;
+const LABYRINTH_BAKE_VERSION = 10;
 const LABYRINTH_BAKE_CELL = 500.0;
+/** More untiled cells than this on a walled level above the lowest marks a maze as open walkways. */
+const LABYRINTH_BAKE_OPEN_CELLS = 36;
+/** Ground traces: one column every STEP units across each bounding volume, from RISE above it to DROP below. */
+const LABYRINTH_BAKE_TRACE_STEP = 250.0;
+const LABYRINTH_BAKE_TRACE_RISE = 100.0;
+const LABYRINTH_BAKE_TRACE_DROP = 150.0;
+/** A traced hit this close to a level's height is ground of that level. */
+const LABYRINTH_BAKE_GROUND_REACH = 120.0;
 const LABYRINTH_BAKE_DONE_MAP = '/Game/SaveStatsBake/SSLabyrinthBakeDone';
 const LABYRINTH_BAKE_DRIVER = '/Game/SaveStatsBake/BP_SSLabyrinthBake';
-const LABYRINTH_BAKE_LEVELS = ['pyramid' => [
-    '/Game/ASophia/Maps/MainMapSubmaps/RainForest/Dungeons/Rainforest_PyramidMirrorMaze',
-    '/Game/ASophia/Maps/MainMapSubmaps/RainForest/Dungeons/Rainforest_PyramidMirrorMaze_Puzzles',
-]];
+/** One headless run per set: the dump travels in a URL, so a run carries one dungeon's pieces. */
+const LABYRINTH_BAKE_LEVELS = [
+    // Vault of the Vitric.
+    'pyramid' => [
+        '/Game/ASophia/Maps/MainMapSubmaps/RainForest/Dungeons/Rainforest_PyramidMirrorMaze',
+        '/Game/ASophia/Maps/MainMapSubmaps/RainForest/Dungeons/Rainforest_PyramidMirrorMaze_Puzzles',
+    ],
+    'tutorial' => [
+        '/Game/ASophia/Maps/MainMapSubmaps/RainForest/Dungeons/Rainforest_MazePatternTutorial_Puzzles',
+        '/Game/ASophia/Maps/MainMapSubmaps/RainForest/Dungeons/HISM/Rainforest_MazePatternTutorial_HISM',
+    ],
+    'deluxe' => [
+        '/Game/ASophia/Maps/MainMapSubmaps/DeluxeEdition/Deluxe_Part1_Puzzles',
+        '/Game/ASophia/Maps/MainMapSubmaps/DeluxeEdition/HISM/Deluxe_Part1_HISM',
+    ],
+    'redwood' => [
+        '/Game/ASophia/Maps/MainMapSubmaps/Redwood/RedwoodZone/Redwood_CampaignObjects',
+    ],
+];
 
 /** Write the driver class and the Login (driver) and done maps as UAssetAPI JSON. */
 function BuildLabyrinthBakeAssets(object $baseWidget, object $baselineWorld, array $levels, string $outputDir): array
@@ -49,6 +75,7 @@ function BuildLabyrinthBakeAssets(object $baseWidget, object $baselineWorld, arr
     $b->default->TemplateIndex = $actorDefault;
     $b->default->Data = [];
     $b->default->SerializationBeforeCreateDependencies = [1, $actorDefault];
+    $b->native['HitResult'] = OverlayImport($b->asset, 'HitResult', $b->native['Engine'], '/Script/CoreUObject', 'ScriptStruct');
     foreach (['KismetStringLibrary', 'InstancedStaticMeshComponent', 'LevelStreamingDynamic', 'LevelStreaming', 'StaticMeshComponent', 'ActorComponent', 'SceneComponent', 'BoxComponent', 'PrimitiveComponent'] as $type) {
         $b->native[$type] = OverlayImport($b->asset, $type, $b->native['Engine'], '/Script/CoreUObject', 'Class');
     }
@@ -56,11 +83,11 @@ function BuildLabyrinthBakeAssets(object $baseWidget, object $baselineWorld, arr
     $b->native['Transform'] = OverlayImport($b->asset, 'Transform', $b->native['CoreUObject'], '/Script/CoreUObject', 'ScriptStruct');
     $b->objectField('Maze', $b->native['MirrorMazePuzzle']);
     $b->scalar('Str', 'Out', '?game=/Script/Engine.GameModeBase?bake=');
-    foreach (['Tries' => 0, 'Entries' => 0, 'Pads' => 0] as $n => $v) { $b->scalar('Int', $n, $v); }
+    foreach (['Tries' => 0, 'Entries' => 0, 'Pads' => 0, 'Columns' => 0] as $n => $v) { $b->scalar('Int', $n, $v); }
     $b->scalar('Bool', 'Settled', false);
-    foreach (['Found', 'Actors', 'Comps'] as $n) { $b->arrayField('Object', $n, []); }
+    foreach (['Found', 'Actors', 'Comps', 'Ignore'] as $n) { $b->arrayField('Object', $n, []); }
     foreach ($b->class->LoadedProperties as $p) {
-        if (in_array($p->Name, ['Found', 'Actors'], true)) { $p->Inner->PropertyClass = $actor; }
+        if (in_array($p->Name, ['Found', 'Actors', 'Ignore'], true)) { $p->Inner->PropertyClass = $actor; }
         if ($p->Name === 'Comps') { $p->Inner->PropertyClass = $b->native['ActorComponent']; }
     }
     foreach (array_keys($levels) as $k) { $b->objectField('Stream' . $k, $b->native['LevelStreamingDynamic']); }
@@ -95,12 +122,51 @@ function BuildLabyrinthBakeAssets(object $baseWidget, object $baselineWorld, arr
     $round = static fn(object $v): object => $int($math('Round', $v));
     $vector = static fn(object $v): array => [$round($member('Vector', 'X', $v)), $str(','), $round($member('Vector', 'Y', $v)), $str(','), $round($member('Vector', 'Z', $v))];
 
-    // Maze records: ;M name,x,y,z,yaw  then one ;B x,y,z,yaw,ex,ey,ez per bounding volume.
+    // Maze records: ;M name,x,y,z,yaw  then one ;B x,y,z,yaw,ex,ey,ez per bounding volume, each followed
+    // by its ground traces: ;G cos,sin (of the volume's yaw, x 100000) and one ;g i,j,h,h... per lattice
+    // column that met a surface, h being the height above the trace's lowest point.
     $fn = $b->functions['DumpMazes'];
     $l = static fn(string $name): object => FilterVariable($fn, $name);
     $let = static fn(string $name, object $value): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $name), 'Variable' => $l($name), 'Expression' => $value]);
     $volumes = $property($s('Maze'), 'MirrorMazePuzzle', 'BoundingVolumes');
-    $b->define('DumpMazes', [], ['I' => 'Int', 'K' => 'Int', 'Count' => 'Int', 'Item' => 'Object', 'Box' => 'Object', 'Loc' => 'Struct', 'Rot' => 'Struct', 'Ext' => 'Struct'], [
+    $mul = static fn(object $a, object $c): object => $math('Multiply_FloatFloat', $a, $c);
+    $add = static fn(object $a, object $c): object => $math('Add_FloatFloat', $a, $c);
+    $sub = static fn(object $a, object $c): object => $math('Subtract_FloatFloat', $a, $c);
+    $lattice = static fn(string $index, string $axis): object => $add($sub($f(LABYRINTH_BAKE_TRACE_STEP / 2), $member('Vector', $axis, $l('Ext'))), $mul($math('Conv_IntToFloat', $l($index)), $f(LABYRINTH_BAKE_TRACE_STEP)));
+    $black = $math('MakeColor', $f(0), $f(0), $f(0), $f(0));
+    $ground = [
+        $let('Cos', $math('DegCos', $member('Rotator', 'Yaw', $l('Rot')))), $let('Sin', $math('DegSin', $member('Rotator', 'Yaw', $l('Rot')))),
+        $append($str(';G'), $round($mul($l('Cos'), $f(100000))), $str(','), $round($mul($l('Sin'), $f(100000)))),
+        $let('NI', $math('FFloor', $math('Divide_FloatFloat', $member('Vector', 'X', $l('Ext')), $f(LABYRINTH_BAKE_TRACE_STEP / 2)))),
+        $let('NJ', $math('FFloor', $math('Divide_FloatFloat', $member('Vector', 'Y', $l('Ext')), $f(LABYRINTH_BAKE_TRACE_STEP / 2)))),
+        $let('Bot', $sub($sub($member('Vector', 'Z', $l('Loc')), $member('Vector', 'Z', $l('Ext'))), $f(LABYRINTH_BAKE_TRACE_DROP))),
+        $let('GI', $i(0)), ['label' => 'GILoop'],
+        $unless($math('Less_IntInt', $l('GI'), $l('NI')), 'BoxNext'),
+        $let('GJ', $i(0)), ['label' => 'GJLoop'],
+        $unless($math('Less_IntInt', $l('GJ'), $l('NJ')), 'GINext'),
+        $let('PX', $add($member('Vector', 'X', $l('Loc')), $sub($mul($lattice('GI', 'X'), $l('Cos')), $mul($lattice('GJ', 'Y'), $l('Sin'))))),
+        $let('PY', $add($member('Vector', 'Y', $l('Loc')), $add($mul($lattice('GI', 'X'), $l('Sin')), $mul($lattice('GJ', 'Y'), $l('Cos'))))),
+        $let('Zs', $add($add($member('Vector', 'Z', $l('Loc')), $member('Vector', 'Z', $l('Ext'))), $f(LABYRINTH_BAKE_TRACE_RISE))),
+        $let('Col', $str('')), $let('N', $i(0)), ['label' => 'HitLoop'],
+        $unless($math('BooleanAND', $math('Less_IntInt', $l('N'), $i(24)), $math('Greater_FloatFloat', $l('Zs'), $add($l('Bot'), $f(10)))), 'HitDone'),
+        $let('N', $math('Add_IntInt', $l('N'), $i(1))),
+        $let('Was', $b->call('KismetSystemLibrary', 'LineTraceSingle', [FilterExpr('Self'), $math('MakeVector', $l('PX'), $l('PY'), $l('Zs')), $math('MakeVector', $l('PX'), $l('PY'), $l('Bot')),
+            FilterExpr('ByteConst', ['Value' => 0]), $truth(false), $s('Ignore'), FilterExpr('ByteConst', ['Value' => 0]), $l('Hit'), $truth(true), $black, unserialize(serialize($black)), $f(0)])),
+        $unless($l('Was'), 'HitDone'),
+        $let('HZ', $sub($l('Zs'), $mul($member('HitResult', 'Time', $l('Hit')), $sub($l('Zs'), $l('Bot'))))),
+        // A trace that starts inside a solid reports a hit at its start: step down without recording it.
+        $unless($math('Greater_FloatFloat', $sub($l('Zs'), $l('HZ')), $f(1)), 'Stepped'),
+        $let('Col', $text('Concat_StrStr', $l('Col'), $text('Concat_StrStr', $str(','), $round($sub($l('HZ'), $l('Bot')))))),
+        ['label' => 'Stepped'], $let('Zs', $sub($l('HZ'), $f(60))), $jump('HitLoop'),
+        ['label' => 'HitDone'],
+        $unless($math('Greater_IntInt', $text('Len', $l('Col')), $i(0)), 'GJNext'),
+        $append($str(';g'), $int($l('GI')), $str(','), $int($l('GJ')), $l('Col')), $set('Columns', $math('Add_IntInt', $s('Columns'), $i(1))),
+        ['label' => 'GJNext'], $let('GJ', $math('Add_IntInt', $l('GJ'), $i(1))), $jump('GJLoop'),
+        ['label' => 'GINext'], $let('GI', $math('Add_IntInt', $l('GI'), $i(1))), $jump('GILoop'),
+    ];
+    $b->define('DumpMazes', [], ['I' => 'Int', 'K' => 'Int', 'Count' => 'Int', 'Item' => 'Object', 'Box' => 'Object', 'Loc' => 'Struct', 'Rot' => 'Struct', 'Ext' => 'Struct',
+        'NI' => 'Int', 'NJ' => 'Int', 'GI' => 'Int', 'GJ' => 'Int', 'N' => 'Int', 'Cos' => 'Float', 'Sin' => 'Float', 'PX' => 'Float', 'PY' => 'Float', 'Zs' => 'Float', 'Bot' => 'Float', 'HZ' => 'Float',
+        'Was' => 'Bool', 'Col' => 'Str', 'Hit' => 'Struct'], [
         $b->call('GameplayStatics', 'GetAllActorsOfClass', [FilterExpr('Self'), FilterExpr('ObjectConst', ['Value' => $b->native['MirrorMazePuzzle']]), $s('Found')]),
         $append($str(';mazes='), $int($array('Array_Length', $s('Found')))),
         $let('I', $i(0)), ['label' => 'MazeLoop'],
@@ -121,13 +187,16 @@ function BuildLabyrinthBakeAssets(object $baseWidget, object $baselineWorld, arr
         $let('Rot', $b->method($l('Box'), 'SceneComponent', 'K2_GetComponentRotation', [], FilterPointer($fn, 'Rot'))),
         $let('Ext', $b->method($l('Box'), 'BoxComponent', 'GetScaledBoxExtent', [], FilterPointer($fn, 'Ext'))),
         $append($str(';B'), ...[...$vector($l('Loc')), $str(','), $round($member('Rotator', 'Yaw', $l('Rot'))), $str(','), ...$vector($l('Ext'))]),
+        ...$ground,
         ['label' => 'BoxNext'], $let('K', $math('Add_IntInt', $l('K'), $i(1))), $jump('BoxLoop'),
         ['label' => 'MazeNext'], $let('I', $math('Add_IntInt', $l('I'), $i(1))), $jump('MazeLoop'), ['label' => 'MazeDone'],
+        $append($str(';ground='), $int($s('Columns'))),
     ]);
     foreach ($b->asset->Exports[$fn - 1]->LoadedProperties as $p) {
         if ($p->Name === 'Item') { $p->PropertyClass = $actor; }
         if ($p->Name === 'Box') { $p->PropertyClass = $b->native['BoxComponent']; }
         if ($p->Name === 'Rot') { $p->Struct = $b->native['Rotator']; }
+        if ($p->Name === 'Hit') { $p->Struct = $b->native['HitResult']; $p->ElementSize = 136; }
     }
 
     // Cube pieces: ;C mesh^material per component, then ;I origin,xaxis,yaxis,zaxis (100-unit axes) per instance.
@@ -281,16 +350,41 @@ function ParseLabyrinthBakeLog(string $log): array
 {
     if (!preg_match('/LoadMap: ' . preg_quote(LABYRINTH_BAKE_DONE_MAP, '/') . '\S*\?bake=(\S*)/', $log, $m)) { throw new RuntimeException('The labyrinth bake run did not reach its done map.'); }
     $mazes = $pieces = $pads = [];
-    $material = $mesh = null;
+    $material = $mesh = $place = null;
+    $columns = 0;
     $fields = [];
     foreach (explode(';', $m[1]) as $token) {
         if ($token === '') { continue; }
         $tag = $token[0];
         if ($tag === 'M' && preg_match('/^M([^,]+),(-?\d+),(-?\d+),(-?\d+),(-?\d+)$/', $token, $x)) {
-            $mazes[] = ['name' => $x[1], 'x' => (int)$x[2], 'y' => (int)$x[3], 'z' => (int)$x[4], 'yaw' => (int)$x[5], 'boxes' => []];
+            $place = null;
+            $mazes[] = ['name' => $x[1], 'x' => (int)$x[2], 'y' => (int)$x[3], 'z' => (int)$x[4], 'yaw' => (int)$x[5], 'boxes' => [], 'ground' => []];
         } elseif ($tag === 'B' && preg_match('/^B' . str_repeat('(-?\d+),', 6) . '(-?\d+)$/', $token, $x) && $mazes !== []) {
             $v = array_map('intval', array_slice($x, 1));
+            $place = null;
             $mazes[array_key_last($mazes)]['boxes'][] = ['x' => $v[0], 'y' => $v[1], 'z' => $v[2], 'yaw' => $v[3], 'ex' => $v[4], 'ey' => $v[5], 'ez' => $v[6]];
+        } elseif ($tag === 'G' && preg_match('/^G(-?\d+),(-?\d+)$/', $token, $x) && $mazes !== [] && end($mazes)['boxes'] !== []) {
+            // The driver leaves out columns that met nothing; they still count as traces over open air.
+            $maze = array_key_last($mazes);
+            $box = end($mazes[$maze]['boxes']);
+            $turn = [(int)$x[1] / 100000, (int)$x[2] / 100000];
+            $column = [];
+            $place = static function (int $i, int $j) use (&$mazes, &$column, $maze, $box, $turn): int {
+                if (!isset($column["$i,$j"])) {
+                    $lx = LABYRINTH_BAKE_TRACE_STEP / 2 - $box['ex'] + $i * LABYRINTH_BAKE_TRACE_STEP;
+                    $ly = LABYRINTH_BAKE_TRACE_STEP / 2 - $box['ey'] + $j * LABYRINTH_BAKE_TRACE_STEP;
+                    $mazes[$maze]['ground'][] = [$box['x'] + $lx * $turn[0] - $ly * $turn[1], $box['y'] + $lx * $turn[1] + $ly * $turn[0], []];
+                    $column["$i,$j"] = array_key_last($mazes[$maze]['ground']);
+                }
+                return $column["$i,$j"];
+            };
+            for ($i = 0; $i < (int)floor($box['ex'] * 2 / LABYRINTH_BAKE_TRACE_STEP); $i++) {
+                for ($j = 0; $j < (int)floor($box['ey'] * 2 / LABYRINTH_BAKE_TRACE_STEP); $j++) { $place($i, $j); }
+            }
+        } elseif ($tag === 'g' && preg_match('/^g(\d+),(\d+)((?:,\d+)+)$/', $token, $x) && $place !== null) {
+            $base = $box['z'] - $box['ez'] - LABYRINTH_BAKE_TRACE_DROP;
+            $mazes[$maze]['ground'][$place((int)$x[1], (int)$x[2])][2] = array_map(static fn(string $h): float => $base + (int)$h, explode(',', ltrim($x[3], ',')));
+            $columns++;
         } elseif ($tag === 'C' && preg_match('/^C([^\^]*)\^(.*)$/', $token, $x)) {
             [$mesh, $material] = [$x[1], $x[2]];
         } elseif ($tag === 'I' && preg_match('/^I' . str_repeat('(-?\d+),', 11) . '(-?\d+)$/', $token, $x)) {
@@ -304,6 +398,7 @@ function ParseLabyrinthBakeLog(string $log): array
     }
     if (($fields['end'] ?? '') !== '1' || ($fields['ready'] ?? '') !== '1') { throw new RuntimeException('The labyrinth bake dump is incomplete (levels not ready or output cut short).'); }
     if ((int)($fields['cubes'] ?? -1) !== count($pieces) || (int)($fields['pads'] ?? -1) !== count($pads)) { throw new RuntimeException('The labyrinth bake dump lost pieces in transport.'); }
+    if ((int)($fields['ground'] ?? -1) !== $columns) { throw new RuntimeException('The labyrinth bake dump lost ground traces in transport.'); }
     return ['mazes' => $mazes, 'pieces' => $pieces, 'pads' => $pads];
 }
 
@@ -317,45 +412,66 @@ function LabyrinthInBox(array $p, array $box, array $margin = [40, 40, 60]): boo
 }
 
 /**
- * Turn a dump into per-maze floor layouts in world space. Floors are clustered piece heights with at
- * least six walls (shafts and exit platforms are not floors). Holes are grid cells inside one of the
- * maze's volumes at walking height that have no floor tile; a maze's lowest floor never has holes.
+ * Turn a dump into per-maze floor layouts in world space. A floor is a cluster of piece heights with
+ * at least six walls or six tiled cells (shafts and exit caps are not floors). Each floor lists its
+ * walls and the cells a player can stand on; a cell that isn't listed is a drop.
+ *
+ * The floor cells are the level's tiles. The lowest level of a walled maze can stand on ground that
+ * isn't made of tiles, so its whole extent inside the maze's volumes counts as floor. An open maze
+ * (walkways over a drop rather than walled, tiled rooms) gets no such fill: its floor is its tiles
+ * and the ground its traces met, and it keeps every wall, also those standing over open air.
+ *
+ * $skipped names the mazes left out and why. A maze without bounding volumes owns no pieces.
  */
-function BuildLabyrinthLayouts(array $dump, array $markers = []): array
+function BuildLabyrinthLayouts(array $dump, array $markers = [], array &$skipped = []): array
 {
     $cell = LABYRINTH_BAKE_CELL;
     $layouts = [];
     foreach ($dump['mazes'] as $maze) {
-        if ($maze['boxes'] === []) { continue; }
-        $yaw = deg2rad($maze['yaw']);
-        [$c, $s] = [cos(-$yaw), sin(-$yaw)];
-        $local = static fn(array $p): array => [($p[0] - $maze['x']) * $c - ($p[1] - $maze['y']) * $s, ($p[0] - $maze['x']) * $s + ($p[1] - $maze['y']) * $c, $p[2] - $maze['z']];
-        $turn = static fn(array $v): array => [$v[0] * $c - $v[1] * $s, $v[0] * $s + $v[1] * $c, $v[2]];
-        $world = static fn(float $x, float $y): array => [$maze['x'] + $x * cos($yaw) - $y * sin($yaw), $maze['y'] + $x * sin($yaw) + $y * cos($yaw)];
-        $walls = $tiles = [];
-        foreach ($dump['pieces'] as $piece) {
-            if (strcasecmp((string)$piece['mesh'], 'cube') !== 0) { continue; }
-            $inside = false;
-            foreach ($maze['boxes'] as $box) { if (LabyrinthInBox($piece['o'], $box)) { $inside = true; break; } }
-            if (!$inside) { continue; }
-            $axes = [$piece['x'], $piece['y'], $piece['z']];
-            $lengths = array_map(static fn(array $v): float => sqrt($v[0] ** 2 + $v[1] ** 2 + $v[2] ** 2), $axes);
-            $vertical = 0; $best = -1.0;
-            foreach ($axes as $k => $v) { $r = $lengths[$k] > 0 ? abs($v[2]) / $lengths[$k] : 0; if ($r > $best) { $best = $r; $vertical = $k; } }
-            $horizontal = array_values(array_diff([0, 1, 2], [$vertical]));
-            $o = $local($piece['o']);
-            if ($lengths[$vertical] < 50) {
-                $a1 = $turn($axes[$horizontal[0]]); $a2 = $turn($axes[$horizontal[1]]);
-                $tiles[] = ['o' => $o, 'hx' => (abs($a1[0]) + abs($a2[0])) / 2, 'hy' => (abs($a1[1]) + abs($a2[1])) / 2];
-                continue;
+        if ($maze['boxes'] === []) { $skipped[$maze['name']] = 'no bounding volumes'; continue; }
+        // The dump rounds the maze's yaw to whole degrees; the walls give the exact one. Without it the
+        // floor cells drift off the walls by up to a tenth of a cell across a large maze.
+        $pieces = static function (float $degrees) use ($maze, $dump): array {
+            $yaw = deg2rad($degrees);
+            [$c, $s] = [cos(-$yaw), sin(-$yaw)];
+            $local = static fn(array $p): array => [($p[0] - $maze['x']) * $c - ($p[1] - $maze['y']) * $s, ($p[0] - $maze['x']) * $s + ($p[1] - $maze['y']) * $c, $p[2] - $maze['z']];
+            $turn = static fn(array $v): array => [$v[0] * $c - $v[1] * $s, $v[0] * $s + $v[1] * $c, $v[2]];
+            $walls = $tiles = [];
+            foreach ($dump['pieces'] as $piece) {
+                if (strcasecmp((string)$piece['mesh'], 'cube') !== 0) { continue; }
+                $inside = false;
+                foreach ($maze['boxes'] as $box) { if (LabyrinthInBox($piece['o'], $box)) { $inside = true; break; } }
+                if (!$inside) { continue; }
+                $axes = [$piece['x'], $piece['y'], $piece['z']];
+                $lengths = array_map(static fn(array $v): float => sqrt($v[0] ** 2 + $v[1] ** 2 + $v[2] ** 2), $axes);
+                $vertical = 0; $best = -1.0;
+                foreach ($axes as $k => $v) { $r = $lengths[$k] > 0 ? abs($v[2]) / $lengths[$k] : 0; if ($r > $best) { $best = $r; $vertical = $k; } }
+                $horizontal = array_values(array_diff([0, 1, 2], [$vertical]));
+                $o = $local($piece['o']);
+                if ($lengths[$vertical] < 50) {
+                    $a1 = $turn($axes[$horizontal[0]]); $a2 = $turn($axes[$horizontal[1]]);
+                    $tiles[] = ['o' => $o, 'hx' => (abs($a1[0]) + abs($a2[0])) / 2, 'hy' => (abs($a1[1]) + abs($a2[1])) / 2];
+                    continue;
+                }
+                // Pattern Grid boards (MazePatternSeek material) stand inside a maze's volume but aren't its walls.
+                if (stripos((string)$piece['material'], 'MazePattern') !== false) { continue; }
+                $long = $lengths[$horizontal[0]] >= $lengths[$horizontal[1]] ? $horizontal[0] : $horizontal[1];
+                if ($lengths[$long] < 300) { continue; }
+                $d = $turn($axes[$long]);
+                $walls[] = ['a' => [$o[0] - $d[0] / 2, $o[1] - $d[1] / 2], 'b' => [$o[0] + $d[0] / 2, $o[1] + $d[1] / 2], 'bottom' => $o[2] - $lengths[$vertical] / 2,
+                    'kind' => stripos((string)$piece['material'], 'Glass') !== false ? 0 : 1];
             }
-            $long = $lengths[$horizontal[0]] >= $lengths[$horizontal[1]] ? $horizontal[0] : $horizontal[1];
-            if ($lengths[$long] < 300) { continue; }
-            $d = $turn($axes[$long]);
-            $walls[] = ['a' => [$o[0] - $d[0] / 2, $o[1] - $d[1] / 2], 'b' => [$o[0] + $d[0] / 2, $o[1] + $d[1] / 2], 'bottom' => $o[2] - $lengths[$vertical] / 2,
-                'kind' => stripos((string)$piece['material'], 'Glass') !== false ? 0 : 1];
-        }
-        if ($walls === []) { continue; }
+            return [$walls, $tiles];
+        };
+        [$walls] = $pieces((float)$maze['yaw']);
+        if ($walls === []) { $skipped[$maze['name']] = 'no wall pieces in its volumes'; continue; }
+        $offsets = array_map(static fn(array $w): float => fmod(rad2deg(atan2($w['b'][1] - $w['a'][1], $w['b'][0] - $w['a'][0])) + 405, 90) - 45, $walls);
+        sort($offsets);
+        $degrees = round($maze['yaw'] + $offsets[intdiv(count($offsets), 2)], 3);
+        [$walls, $tiles] = $pieces($degrees);
+        $yaw = deg2rad($degrees);
+        $local = static fn(array $p): array => [($p[0] - $maze['x']) * cos(-$yaw) - ($p[1] - $maze['y']) * sin(-$yaw), ($p[0] - $maze['x']) * sin(-$yaw) + ($p[1] - $maze['y']) * cos(-$yaw)];
+        $world = static fn(float $x, float $y): array => [$maze['x'] + $x * cos($yaw) - $y * sin($yaw), $maze['y'] + $x * sin($yaw) + $y * cos($yaw)];
         // Grid offset: wall endpoints lie on cell corners.
         $mode = static function (array $values) use ($cell): float {
             $counts = [];
@@ -386,52 +502,90 @@ function BuildLabyrinthLayouts(array $dump, array $markers = []): array
                 for ($y = (int)floor(($t['o'][1] - $t['hy'] - $gy) / $cell + 0.5); $y < (int)ceil(($t['o'][1] + $t['hy'] - $gy) / $cell - 0.5); $y++) { $byLevel[$k]['tiles']["$x,$y"] = true; }
             }
         }
+        // Open maze: above its lowest level, more of the walls' extent is air than LABYRINTH_BAKE_OPEN_CELLS.
+        $extent = static function (array $walls, int $margin) use ($cell, $gx, $gy): array {
+            $xs = $ys = [];
+            foreach ($walls as $w) { foreach ([$w['a'], $w['b']] as $p) { $xs[] = (int)round(($p[0] - $gx) / $cell); $ys[] = (int)round(($p[1] - $gy) / $cell); } }
+            $cells = [];
+            for ($x = min($xs) - $margin; $x < max($xs) + $margin; $x++) { for ($y = min($ys) - $margin; $y < max($ys) + $margin; $y++) { $cells[] = [$x, $y]; } }
+            return $cells;
+        };
+        $inVolume = static function (int $x, int $y, float $level) use ($maze, $world, $cell, $gx, $gy): bool {
+            [$wx, $wy] = $world($gx + ($x + 0.5) * $cell, $gy + ($y + 0.5) * $cell);
+            foreach ($maze['boxes'] as $box) { if (LabyrinthInBox([$wx, $wy, $maze['z'] + $level + 250], $box, [0, 0, 0])) { return true; } }
+            return false;
+        };
+        $isFloor = static fn(array $level): bool => count($level['walls']) >= 6 || count($level['tiles']) >= 6;
+        $open = false; $lowest = null;
+        foreach ($levels as $k => $level) {
+            if (!$isFloor($byLevel[$k])) { continue; }
+            if ($lowest === null) { $lowest = $k; continue; }
+            if (count($byLevel[$k]['walls']) < 6) { continue; }
+            $air = 0;
+            foreach ($extent($byLevel[$k]['walls'], 2) as [$x, $y]) { if (!isset($byLevel[$k]['tiles']["$x,$y"]) && $inVolume($x, $y, $level)) { $air++; } }
+            $open = $open || $air > LABYRINTH_BAKE_OPEN_CELLS;
+        }
         $floors = [];
         foreach ($levels as $k => $level) {
-            if (count($byLevel[$k]['walls']) < 6) { continue; }
-            $floor = ['z' => round($maze['z'] + $level, 1), 'walls' => [], 'holes' => [], 'marks' => []];
-            $cells = [];
+            if (!$isFloor($byLevel[$k])) { continue; }
+            $tiles = $byLevel[$k]['tiles'];
+            // The lowest level of a walled maze may stand on ground that isn't tiles: its whole extent is floor.
+            if ($k === $lowest && !$open && $byLevel[$k]['walls'] !== []) {
+                foreach ($extent($byLevel[$k]['walls'], 0) as [$x, $y]) { if ($inVolume($x, $y, $level)) { $tiles["$x,$y"] = true; } }
+            }
+            // An open maze also stands on scenery: a cell is floor when at least half of the traces that
+            // fall well inside it met a surface at this level's height.
+            if ($open) {
+                $met = [];
+                foreach ($maze['ground'] ?? [] as [$wx, $wy, $heights]) {
+                    [$lx, $ly] = $local([$wx, $wy, 0]);
+                    [$fx, $fy] = [($lx - $gx) / $cell, ($ly - $gy) / $cell];
+                    if (min($fx - floor($fx), ceil($fx) - $fx, $fy - floor($fy), ceil($fy) - $fy) * $cell < 60) { continue; }
+                    $key = (int)floor($fx) . ',' . (int)floor($fy);
+                    $on = false;
+                    foreach ($heights as $h) { $on = $on || abs($h - $maze['z'] - $level) <= LABYRINTH_BAKE_GROUND_REACH; }
+                    $met[$key] = [($met[$key][0] ?? 0) + 1, ($met[$key][1] ?? 0) + ($on ? 1 : 0)];
+                }
+                foreach ($met as $key => [$traces, $hits]) { if ($hits > 0 && $hits * 2 >= $traces) { $tiles[$key] = true; } }
+            }
+            if ($tiles === []) { continue; }
+            $floor = ['z' => round($maze['z'] + $level, 1), 'walls' => [], 'cells' => [], 'marks' => []];
             foreach ($byLevel[$k]['walls'] as $w) {
                 [$ax, $ay] = $world($w['a'][0], $w['a'][1]); [$bx, $by] = $world($w['b'][0], $w['b'][1]);
                 $floor['walls'][] = [round($ax, 1), round($ay, 1), round($bx, 1), round($by, 1), $w['kind']];
-                foreach ([$w['a'], $w['b']] as $p) { $cells[] = [(int)floor(($p[0] - $gx) / $cell), (int)floor(($p[1] - $gy) / $cell)]; }
             }
-            if ($floors !== []) {
-                $xs = array_column($cells, 0); $ys = array_column($cells, 1);
-                for ($x = min($xs) - 2; $x <= max($xs) + 2; $x++) {
-                    for ($y = min($ys) - 2; $y <= max($ys) + 2; $y++) {
-                        if (isset($byLevel[$k]['tiles']["$x,$y"])) { continue; }
-                        [$wx, $wy] = $world($gx + ($x + 0.5) * $cell, $gy + ($y + 0.5) * $cell);
-                        foreach ($maze['boxes'] as $box) {
-                            if (LabyrinthInBox([$wx, $wy, $maze['z'] + $level + 250], $box, [0, 0, 0])) { $floor['holes'][] = [round($wx, 1), round($wy, 1)]; break; }
-                        }
-                    }
+            // Floor cells as strips along the maze's X axis: [centre x, centre y, cells long].
+            $rows = [];
+            foreach (array_keys($tiles) as $key) { [$x, $y] = array_map('intval', explode(',', (string)$key)); $rows[$y][] = $x; }
+            ksort($rows);
+            foreach ($rows as $y => $xs) {
+                sort($xs);
+                $start = $prev = $xs[0];
+                foreach ([...array_slice($xs, 1), null] as $x) {
+                    if ($x !== null && $x === $prev + 1) { $prev = $x; continue; }
+                    [$wx, $wy] = $world($gx + ($start + $prev + 1) / 2 * $cell, $gy + ($y + 0.5) * $cell);
+                    $floor['cells'][] = [round($wx, 1), round($wy, 1), $prev - $start + 1];
+                    $start = $prev = $x;
                 }
             }
             $floors[] = $floor;
         }
-        if ($floors === []) { continue; }
-        // Jump pads inside this maze: '^' on the floor they stand on; 'v' on the hole right above, if any.
+        if ($floors === []) { $skipped[$maze['name']] = 'no floor with walls or tiles'; continue; }
+        // Jump pads inside this maze: '^' on the floor they stand on.
         foreach ($dump['pads'] ?? [] as $pad) {
             $inside = false;
             foreach ($maze['boxes'] as $box) { if (LabyrinthInBox($pad, $box)) { $inside = true; break; } }
             if (!$inside) { continue; }
             $on = null;
             foreach ($floors as $k => $floor) { if ($floor['z'] <= $pad[2] + 60) { $on = $k; } }
-            if ($on === null) { continue; }
-            $floors[$on]['marks'][] = [(float)$pad[0], (float)$pad[1], 1];
-            if (isset($floors[$on + 1])) {
-                foreach ($floors[$on + 1]['holes'] as [$hx, $hy]) {
-                    if (hypot($hx - $pad[0], $hy - $pad[1]) <= $cell / 2) { $floors[$on + 1]['marks'][] = [$hx, $hy, 2]; break; }
-                }
-            }
+            if ($on !== null) { $floors[$on]['marks'][] = [(float)$pad[0], (float)$pad[1], 1]; }
         }
         // Identify the catalogue puzzle by position (handmade actors sit exactly on their records).
         $pid = 0;
         foreach ($markers as $id => $marker) {
             if (($marker['ptype'] ?? '') === 'mirrorMaze' && abs($marker['x'] - $maze['x']) < 5 && abs($marker['y'] - $maze['y']) < 5 && abs($marker['z'] - $maze['z']) < 5) { $pid = (int)$id; }
         }
-        $layouts[] = ['pid' => $pid, 'name' => $maze['name'], 'x' => $maze['x'], 'y' => $maze['y'], 'z' => $maze['z'], 'yaw' => $maze['yaw'], 'cell' => $cell,
+        $layouts[] = ['pid' => $pid, 'name' => $maze['name'], 'x' => $maze['x'], 'y' => $maze['y'], 'z' => $maze['z'], 'yaw' => $degrees, 'cell' => $cell,
             'boxes' => $maze['boxes'], 'floors' => $floors];
     }
     usort($layouts, static fn(array $a, array $b): int => [$a['pid'], $a['name']] <=> [$b['pid'], $b['name']]);
@@ -442,6 +596,10 @@ function LabyrinthBakeMain(array $argv): int
 {
     $options = getopt('', ['mode:', 'base-widget:', 'baseline-world:', 'output-dir:', 'set:', 'log:', 'markers:', 'output:']);
     $command = $options['mode'] ?? '';
+    if ($command === 'sets') {
+        echo implode("\n", array_keys(LABYRINTH_BAKE_LEVELS)) . "\n";
+        return 0;
+    }
     if ($command === 'assets') {
         foreach (['base-widget', 'baseline-world', 'output-dir'] as $o) { if (!isset($options[$o])) { throw new InvalidArgumentException("assets requires --$o"); } }
         $levels = LABYRINTH_BAKE_LEVELS[$options['set'] ?? 'pyramid'] ?? throw new InvalidArgumentException('Unknown labyrinth set.');
@@ -453,13 +611,20 @@ function LabyrinthBakeMain(array $argv): int
     if ($command === 'layouts') {
         foreach (['log', 'output'] as $o) { if (!isset($options[$o])) { throw new InvalidArgumentException("layouts requires --$o"); } }
         $markers = isset($options['markers']) ? (json_decode(file_get_contents($options['markers']), true, 512, JSON_THROW_ON_ERROR)['markers'] ?? []) : [];
-        $layouts = BuildLabyrinthLayouts(ParseLabyrinthBakeLog((string)file_get_contents($options['log'])), $markers);
-        file_put_contents($options['output'], json_encode(['version' => LABYRINTH_BAKE_VERSION, 'labyrinths' => $layouts], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+        // One log per set; a maze only owns pieces inside its own volumes, so the dumps simply add up.
+        $dump = ['mazes' => [], 'pieces' => [], 'pads' => []];
+        foreach ((array)$options['log'] as $log) {
+            foreach (ParseLabyrinthBakeLog((string)file_get_contents($log)) as $part => $rows) { array_push($dump[$part], ...$rows); }
+        }
+        $skipped = [];
+        $layouts = BuildLabyrinthLayouts($dump, $markers, $skipped);
+        file_put_contents($options['output'], json_encode(['version' => LABYRINTH_BAKE_VERSION, 'labyrinths' => $layouts, 'skipped' => (object)$skipped], JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
         echo json_encode(['labyrinths' => count($layouts), 'floors' => array_sum(array_map(static fn(array $l): int => count($l['floors']), $layouts)),
-            'walls' => array_sum(array_map(static fn(array $l): int => array_sum(array_map(static fn(array $f): int => count($f['walls']), $l['floors'])), $layouts))], JSON_THROW_ON_ERROR) . "\n";
+            'walls' => array_sum(array_map(static fn(array $l): int => array_sum(array_map(static fn(array $f): int => count($f['walls']), $l['floors'])), $layouts)),
+            'skipped' => (object)$skipped], JSON_THROW_ON_ERROR) . "\n";
         return 0;
     }
-    throw new InvalidArgumentException('Usage: php labyrinth_bake.php --mode assets --base-widget F --baseline-world F --output-dir D [--set pyramid] | --mode layouts --log F --output F [--markers F]');
+    throw new InvalidArgumentException('Usage: php labyrinth_bake.php --mode sets | --mode assets --base-widget F --baseline-world F --output-dir D [--set pyramid] | --mode layouts --log F [--log F ...] --output F [--markers F]');
 }
 
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {

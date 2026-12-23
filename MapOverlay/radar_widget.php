@@ -81,6 +81,8 @@ final class RadarWidgetBuilder
     public array $native = [];
     public array $functions = [];
     public array $functionLocals = [];
+    /** Names of the class fields declared so far. */
+    private array $fieldNames = [];
     private object $normal;
     private object $functionTemplate;
     private array $classes = [];
@@ -167,13 +169,21 @@ final class RadarWidgetBuilder
         $this->name($name); $this->name($type);
         return $p;
     }
+    /** Two class fields with one name share their storage in the game: each overwrites the other. */
+    private function claim(string $name): void
+    {
+        if (isset($this->fieldNames[$name])) { throw new LogicException("Radar widget field $name is declared twice."); }
+        $this->fieldNames[$name] = true;
+    }
     public function scalar(string $kind, string $name, mixed $value): void
     {
+        $this->claim($name);
         $this->class->LoadedProperties[] = $this->field($kind, $name, 'CPF_BlueprintVisible');
         $this->default->Data[] = OverlayProperty($kind, $name, $value);
     }
     public function structField(string $name, string $type, int $size, array $values): void
     {
+        $this->claim($name);
         $p = $this->field('Struct', $name);
         $p->Struct = $this->native[$type];
         $p->ElementSize = $size;
@@ -182,6 +192,7 @@ final class RadarWidgetBuilder
     }
     public function arrayField(string $kind, string $name, array $values): void
     {
+        $this->claim($name);
         $p = $this->field('Array', $name);
         $p->Inner = $this->field($kind, $name);
         $this->class->LoadedProperties[] = $p;
@@ -191,6 +202,7 @@ final class RadarWidgetBuilder
     }
     public function objectField(string $name, int $nativeClass): void
     {
+        $this->claim($name);
         $p = $this->field('Object', $name, 'CPF_BlueprintVisible, CPF_ExportObject, CPF_InstancedReference, CPF_RepSkip, CPF_PersistentInstance');
         $p->PropertyClass = $nativeClass;
         $this->class->LoadedProperties[] = $p;
@@ -510,7 +522,8 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         if (in_array($property->Name, ['SSRadarTypeTextures', 'SSRadarPinTextures'], true)) { $property->Inner->PropertyClass = $b->native['Texture2D']; }
     }
     $brush = static fn(int $resource): object => FilterStruct('Brush', 'SlateBrush', [FilterVector('ImageSize', 216, 216), OverlayProperty('Object', 'ResourceObject', $resource)]);
-    $b->child('Image', 'SSRadarRing', [$brush($texture('SSRadRing'))], 108, 108, 216, 216);
+    // Not SSRadarRing: that name is the search's ring counter.
+    $b->child('Image', 'SSRadarRingImage', [$brush($texture('SSRadRing'))], 108, 108, 216, 216);
     $fontPkg = OverlayImport($b->asset, '/Game/ASophia/UI/Common/Font/lovato_demi_Font', 0, '/Script/CoreUObject', 'Package');
     $fontObj = OverlayImport($b->asset, 'lovato_demi_Font', $fontPkg, '/Script/Engine', 'Font');
     $font = static fn(int $size): object => FilterStruct('Font', 'SlateFontInfo', [OverlayProperty('Object', 'FontObject', $fontObj), OverlayProperty('Name', 'TypefaceFontName', 'Default'), OverlayProperty('Int', 'Size', $size)]);
