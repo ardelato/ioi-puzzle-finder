@@ -467,6 +467,11 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
         $let('Scale', $math('Divide_FloatFloat', $f(96), $state('SSRadarViewRadiusCm'))),
         // Wall lines are a fifth of a cell thick on screen, between 1 px and the bar's own 3 px.
         $let('Thick', $math('FClamp', $mul($mul($math('FMin', $state('SSRadarMazeCellCm'), $state('SSRadarMazeCellYCm')), $l('Scale')), $f(0.2 / 3)), $f(1 / 3), $f(1))),
+        // The player's arrow shrinks, down to half, where a cell is narrower on screen than the arrow.
+        $let('Head', $f(1)),
+        $unless($state('SSRadarMazeActive'), 'Headed'),
+        $let('Head', $math('FClamp', $mul($mul($math('FMin', $state('SSRadarMazeCellCm'), $state('SSRadarMazeCellYCm')), $l('Scale')), $f(1 / 16)), $f(0.5), $f(1))),
+        ['label' => 'Headed'], $b->method($state('SSRadarHeading'), 'Widget', 'SetRenderScale', [$math('MakeVector2D', $l('Head'), $l('Head'))]),
         $let('Count', $i(0)),
         $unless($state('SSRadarMazeActive'), 'Walls'),
         $let('Count', $math('Min', $array('Array_Length', $state('SSRadarWallAX')), $i(RADAR_LABYRINTH_WALLS))),
@@ -537,7 +542,7 @@ function AddRadarLabyrinthFunctions(RadarWidgetBuilder $b): array
     ];
     $b->define('SSRadarRenderMaze', [], ['Sin' => 'Float', 'Cos' => 'Float', 'Scale' => 'Float', 'Count' => 'Int', 'Limit' => 'Int', 'K' => 'Int', 'Kind' => 'Int', 'Bar' => 'Object', 'Text' => 'Object',
         'AX' => 'Float', 'AY' => 'Float', 'BX' => 'Float', 'BY' => 'Float', 'SAX' => 'Float', 'SAY' => 'Float', 'SBX' => 'Float', 'SBY' => 'Float', 'DX' => 'Float', 'DY' => 'Float',
-        'Angle' => 'Float', 'Side' => 'Float', 'SideY' => 'Float', 'Thick' => 'Float'], $render);
+        'Angle' => 'Float', 'Side' => 'Float', 'SideY' => 'Float', 'Thick' => 'Float', 'Head' => 'Float'], $render);
     $b->native['Image'] = OverlayImport($b->asset, 'Image', $b->native['UMG'], '/Script/CoreUObject', 'Class');
     $b->native['TextBlock'] = OverlayImport($b->asset, 'TextBlock', $b->native['UMG'], '/Script/CoreUObject', 'Class');
     $patch($fn, ['Bar' => 'Image', 'Text' => 'TextBlock']);
