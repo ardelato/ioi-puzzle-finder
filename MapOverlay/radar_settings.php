@@ -35,7 +35,7 @@ function AddRadarSettingsFunctions(RadarWidgetBuilder $b, array $actions): void
     };
     // Saved field => radar variable (keys are handled per action).
     $savedInts = ['SelectedMask' => 'SSRadarSelectedMask', 'ZoomIndex' => 'SSRadarZoomIndex', 'SizeIndex' => 'SSRadarSizeIndex'];
-    $savedBools = ['ShowDaily' => 'SSRadarIncludeSites', 'HideDone' => 'SSRadarHideDone', 'HideLandmarks' => 'SSRadarHideLandmarks', 'Enabled' => 'SSRadarEnabled'];
+    $savedBools = ['ShowDaily' => 'SSRadarIncludeSites', 'HideDone' => 'SSRadarHideDone', 'HideLandmarks' => 'SSRadarHideLandmarks', 'MenuFolded' => 'SSRadarMenuFolded', 'Enabled' => 'SSRadarEnabled'];
     $mappingsInner = static function (string $function) use ($b): void {
         foreach ($b->asset->Exports[$b->functions[$function] - 1]->LoadedProperties as $property) {
             if ($property->Name === 'Mappings') { $property->Inner = $b->field('Struct', 'Mappings'); $property->Inner->Struct = $b->native['InputActionKeyMapping']; $property->Inner->ElementSize = 48; }
@@ -165,6 +165,11 @@ function AddRadarSettingsFunctions(RadarWidgetBuilder $b, array $actions): void
     $b->define('SSRadarSetHideLandmarks', ['HideLandmarks' => 'Bool'], [], [
         $unless($math('Not_PreBool', $math('EqualEqual_BoolBool', $state('SSRadarHideLandmarks'), $l('HideLandmarks'))), 'Done'),
         $setBool('SSRadarHideLandmarks', $l('HideLandmarks')), $localCall('SSRadarRequestSave'), ['label' => 'Done']]);
+
+    [$l] = $locals($b->functions['SSRadarSetMenuFolded']);
+    $b->define('SSRadarSetMenuFolded', ['MenuFolded' => 'Bool'], [], [
+        $unless($math('Not_PreBool', $math('EqualEqual_BoolBool', $state('SSRadarMenuFolded'), $l('MenuFolded'))), 'Done'),
+        $setBool('SSRadarMenuFolded', $l('MenuFolded')), $localCall('SSRadarRequestSave'), ['label' => 'Done']]);
 
     // Ask for a save a second from now; SSRadarTick writes it, Destruct flushes it.
     $b->define('SSRadarRequestSave', [], [], [
