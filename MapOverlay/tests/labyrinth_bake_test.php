@@ -51,6 +51,8 @@ foreach ([0, 1] as $c) {
 // Level 2000: a one-cell shaft with four walls is not a floor.
 $wall(250, 0, true, 2000, 'M_MirrorMaze_Glass_01'); $wall(250, 500, true, 2000, 'M_MirrorMaze_Glass_01');
 $wall(0, 250, false, 2000, 'M_MirrorMaze_Glass_01'); $wall(500, 250, false, 2000, 'M_MirrorMaze_Glass_01');
+// A Pattern Grid board standing in the room is not a wall.
+$wall(500, 250, false, 1000, 'MI_MirrorMaze_MazePatternSeek5');
 // Jump pads: one on the lower floor under the drop, one outside every maze (ignored).
 [$px, $py] = $world(750, 750);
 $tokens[] = sprintf('P%d,%d,%d', $px, $py, 1015);

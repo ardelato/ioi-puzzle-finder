@@ -453,6 +453,8 @@ function BuildLabyrinthLayouts(array $dump, array $markers = [], array &$skipped
                     $tiles[] = ['o' => $o, 'hx' => (abs($a1[0]) + abs($a2[0])) / 2, 'hy' => (abs($a1[1]) + abs($a2[1])) / 2];
                     continue;
                 }
+                // Pattern Grid boards (MazePatternSeek material) stand inside a maze's volume but aren't its walls.
+                if (stripos((string)$piece['material'], 'MazePattern') !== false) { continue; }
                 $long = $lengths[$horizontal[0]] >= $lengths[$horizontal[1]] ? $horizontal[0] : $horizontal[1];
                 if ($lengths[$long] < 300) { continue; }
                 $d = $turn($axes[$long]);
