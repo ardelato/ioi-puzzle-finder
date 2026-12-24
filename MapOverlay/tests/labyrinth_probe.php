@@ -15,8 +15,10 @@ require_once dirname(__DIR__) . '/radar_widget.php';
  * PrintString, so the readings travel in the pass/fail map URL options, which the
  * engine log records verbatim on its "LoadMap:" line.
  */
-function BuildLabyrinthProbe(string $output, int $seed = 98217, int $cells = 3, int $samples = 4, ?string $level = null, float $wait = 8.0, int $maxCells = 400, bool $handmade = false, bool $inventoryMode = false, int $maxEntries = 1500, array $include = [], array $exclude = [], bool $instances = false): array
+function BuildLabyrinthProbe(string $output, int $seed = 98217, int $cells = 3, int $samples = 4, ?string $level = null, float $wait = 8.0, int $maxCells = 400, bool $handmade = false, bool $inventoryMode = false, int $maxEntries = 1500, array $include = [], array $exclude = [], bool $instances = false, array $params = []): array
 {
+    // Spawn settings as the game's puzzle data names them; a real Hub labyrinth's values reproduce it exactly.
+    $params += ['dims' => [$cells, $cells, $cells], 'opaque' => 0.3, 'vertical' => 0.3, 'trap' => 0.3, 'maze3d' => null];
     $base = json_decode(file_get_contents(OverlayTestDataPath('BaseJsons/WBP_LargeMap.json')), false, 512, JSON_THROW_ON_ERROR);
     $b = new RadarWidgetBuilder($base);
     $b->asset->Exports = [$b->class, $b->default];
@@ -260,10 +262,12 @@ function BuildLabyrinthProbe(string $output, int $seed = 98217, int $cells = 3, 
             $set('Maze', FilterExpr('DynamicCast', ['ClassPtr' => $b->native['MirrorMazePuzzle'], 'TargetExpression' => $b->call('GameplayStatics', 'BeginDeferredActorSpawnFromClass', [FilterExpr('Self'), FilterExpr('ObjectConst', ['Value' => $mazeClass]), $transform(), FilterExpr('ByteConst', ['Value' => 1]), FilterExpr('Self')])])),
             $unlessTo($valid($s('Maze')), 'Spawned'),
             $assign($s('Maze'), 'MirrorMazePuzzle', 'randSeed', $i($seed)),
-            $assign($s('Maze'), 'MirrorMazePuzzle', 'numMazeCellsXYZ', $math('Conv_IntToIntVector', $i($cells))),
-            $assign($s('Maze'), 'MirrorMazePuzzle', 'opaqueWallPercentChance', $f(0.3)),
-            $assign($s('Maze'), 'MirrorMazePuzzle', 'verticalPathsChance', $f(0.3)),
-            $assign($s('Maze'), 'MirrorMazePuzzle', 'trapDoorChance', $f(0.3)),
+            ...array_map(static fn(string $axis, int $n): object => FilterExpr('Let', ['Value' => FilterPointer($b->native['IntVector'], $axis),
+                'Variable' => $member('IntVector', $axis, $property($s('Maze'), 'MirrorMazePuzzle', 'numMazeCellsXYZ')), 'Expression' => $i($n)]), ['X', 'Y', 'Z'], $params['dims']),
+            $assign($s('Maze'), 'MirrorMazePuzzle', 'opaqueWallPercentChance', $f((float)$params['opaque'])),
+            $assign($s('Maze'), 'MirrorMazePuzzle', 'verticalPathsChance', $f((float)$params['vertical'])),
+            $assign($s('Maze'), 'MirrorMazePuzzle', 'trapDoorChance', $f((float)$params['trap'])),
+            ...($params['maze3d'] === null ? [] : [FilterExpr('LetBool', ['VariableExpression' => $property($s('Maze'), 'MirrorMazePuzzle', 'is3DMaze'), 'AssignmentExpression' => $truth((bool)$params['maze3d'])])]),
             $set('Maze', FilterExpr('DynamicCast', ['ClassPtr' => $b->native['MirrorMazePuzzle'], 'TargetExpression' => $b->call('GameplayStatics', 'FinishSpawningActor', [$s('Maze'), $transform()])])),
             ['label' => 'Spawned'],
             $timer('ReceiveBeginPlay', 'VerifyLive', 1.0),
@@ -341,7 +345,7 @@ function BuildLabyrinthProbe(string $output, int $seed = 98217, int $cells = 3, 
     foreach (['Login', 'SSRadarPass', 'SSRadarFail'] as $name) { copy(OverlayTestDataPath('EngineFixtures/' . $name . '.json'), $output . '/' . $name . '.json'); }
     $source = $level === null
         ? ['mode' => 'spawn', 'mazeClass' => $handmade ? '/Game/ASophia/Puzzle/MirrorMaze/BP_HandmadeMirrorMaze.BP_HandmadeMirrorMaze_C' : '/Game/ASophia/Puzzle/MirrorMaze/BP_MirrorMaze.BP_MirrorMaze_C',
-            'params' => ['randSeed' => $seed, 'numMazeCellsXYZ' => [$cells, $cells, $cells], 'opaqueWallPercentChance' => 0.3, 'verticalPathsChance' => 0.3, 'trapDoorChance' => 0.3]]
+            'params' => ['randSeed' => $seed, 'numMazeCellsXYZ' => $params['dims'], 'opaqueWallPercentChance' => $params['opaque'], 'verticalPathsChance' => $params['vertical'], 'trapDoorChance' => $params['trap'], 'is3DMaze' => $params['maze3d']]]
         : ['mode' => $inventoryMode ? 'inventory' : 'level', 'levels' => $levels, 'waitSeconds' => $wait, 'include' => $include, 'exclude' => $exclude];
     $manifest = ['assertions' => count($checks), 'checks' => $checks] + $source
         + ['output' => 'LoadMap URL option lab=', 'onlyIsolatedMemoryMutated' => true, 'saveFunctionsCalled' => false];
@@ -389,7 +393,7 @@ function ParseLabyrinthProbeRecord(string $record): array
 
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
     try {
-        $options = getopt('', ['output-dir:', 'seed:', 'cells:', 'samples:', 'level:', 'wait:', 'parse-log:', 'handmade', 'inventory', 'max-entries:', 'include:', 'exclude:', 'instances']);
+        $options = getopt('', ['output-dir:', 'seed:', 'cells:', 'samples:', 'level:', 'wait:', 'parse-log:', 'handmade', 'inventory', 'max-entries:', 'include:', 'exclude:', 'instances', 'dims:', 'opaque:', 'vertical:', 'trap:', 'maze3d:']);
         if (isset($options['parse-log'])) {
             $parsed = ParseLabyrinthProbeLog((string)file_get_contents($options['parse-log']));
             if ($parsed === null) { throw new RuntimeException('No labyrinth probe LoadMap line in log.'); }
@@ -397,6 +401,8 @@ if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {
             exit(0);
         }
         if (!isset($options['output-dir'])) { throw new InvalidArgumentException('Provide --output-dir'); }
-        echo json_encode(BuildLabyrinthProbe(realpath($options['output-dir']), (int)($options['seed'] ?? 98217), (int)($options['cells'] ?? 3), (int)($options['samples'] ?? 4), $options['level'] ?? null, (float)($options['wait'] ?? 8.0), 400, isset($options['handmade']), isset($options['inventory']), (int)($options['max-entries'] ?? 1500), array_filter(explode(',', $options['include'] ?? '')), array_filter(explode(',', $options['exclude'] ?? '')), isset($options['instances'])), JSON_THROW_ON_ERROR) . "\n";
+        echo json_encode(BuildLabyrinthProbe(realpath($options['output-dir']), (int)($options['seed'] ?? 98217), (int)($options['cells'] ?? 3), (int)($options['samples'] ?? 4), $options['level'] ?? null, (float)($options['wait'] ?? 8.0), 400, isset($options['handmade']), isset($options['inventory']), (int)($options['max-entries'] ?? 1500), array_filter(explode(',', $options['include'] ?? '')), array_filter(explode(',', $options['exclude'] ?? '')), isset($options['instances']),
+            array_filter(['dims' => isset($options['dims']) ? array_map('intval', explode(',', $options['dims'])) : null, 'opaque' => $options['opaque'] ?? null, 'vertical' => $options['vertical'] ?? null,
+                'trap' => $options['trap'] ?? null, 'maze3d' => isset($options['maze3d']) ? $options['maze3d'] === '1' : null], static fn($v): bool => $v !== null)), JSON_THROW_ON_ERROR) . "\n";
     } catch (Throwable $error) { fwrite(STDERR, $error->getMessage() . "\n"); exit(1); }
 }
