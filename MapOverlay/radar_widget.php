@@ -1198,6 +1198,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
     $l = static fn(string $n): object => FilterVariable($fn, $n);
     $let = static fn(string $n, object $e): object => FilterExpr('Let', ['Value' => FilterPointer($fn, $n), 'Variable' => $l($n), 'Expression' => $e]);
     $render = [$let('Sin', $math('DegSin', $state('SSRadarYaw'))), $let('Cos', $math('DegCos', $state('SSRadarYaw')))];
+    $mazeType = array_search('mirrorMaze', $index['typeKeys'], true);
     foreach (range(0, 23) as $pin) {
         $render = [...$render, $unless($math('Less_IntInt', $i($pin), $array('Array_Length', $state('SSRadarDisplayIndices'))), 'Hide' . $pin),
             $array('Array_Get', $state('SSRadarDisplayIndices'), $i($pin), $l('Point')),
@@ -1213,6 +1214,14 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
             $b->method($state('SSRadarHeight' . $pin), 'Widget', 'SetRenderTranslation', [$makeVec($l('ScreenX'), $l('ScreenY'))]),
             // Swap the pin's brush only when its texture (type, static or daily) differs from the cached one.
             $array('Array_Get', $state('SSRadarPointTypes'), $l('Point'), $l('PointType')),
+            // Inside a labyrinth its own pin says nothing and covers the plan: hide the labyrinth pin that
+            // lies within the drawn floor's circle. It returns when the player steps out.
+            ...($mazeType === false ? [] : [
+                $unless($math('BooleanAND', $state('SSRadarMazeActive'), $math('EqualEqual_IntInt', $l('PointType'), $i($mazeType))), 'Kept' . $pin),
+                $let('DX', $math('Subtract_FloatFloat', $l('X'), $state('SSRadarMazeCX'))), $let('DY', $math('Subtract_FloatFloat', $l('Y'), $state('SSRadarMazeCY'))),
+                $unless($math('Greater_FloatFloat', $math('Add_FloatFloat', $math('Multiply_FloatFloat', $l('DX'), $l('DX')), $math('Multiply_FloatFloat', $l('DY'), $l('DY'))),
+                    $math('Multiply_FloatFloat', $state('SSRadarMazeFitCm'), $state('SSRadarMazeFitCm'))), 'Hide' . $pin),
+                ['label' => 'Kept' . $pin]]),
             $unless($math('BooleanOR', $math('NotEqual_IntInt', $l('Spawn'), $i(0)), $math('Greater_IntInt', $l('AvailabilityZone'), $i(0))), 'Kind' . $pin),
             $let('PointType', $math('Add_IntInt', $l('PointType'), $i(count($index['typeKeys'])))), ['label' => 'Kind' . $pin],
             $unless($math('NotEqual_IntInt', $l('PointType'), $state('SSRadarPinType' . $pin)), 'IconDone' . $pin),
@@ -1220,6 +1229,8 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
             $b->method($state('SSRadarPin' . $pin), 'Image', 'SetBrushFromTexture', [$l('Texture'), $bool(false)]),
             $set('SSRadarPinType' . $pin, $l('PointType')), ['label' => 'IconDone' . $pin],
             $visible('SSRadarPin' . $pin, 3), $visible('SSRadarHeight' . $pin, 3),
+            // On a labyrinth's plan the only ^ is the floor's own way up, so pins carry no height hint there.
+            $unless($math('Not_PreBool', $state('SSRadarMazeActive')), 'Level' . $pin),
             $unless($math('Greater_FloatFloat', $math('Subtract_FloatFloat', $l('Z'), $state('SSRadarPlayerZ')), $f(1000)), 'Below' . $pin), $labelText('SSRadarHeight' . $pin, '^'), $jump('Next' . $pin),
             ['label' => 'Below' . $pin], $unless($math('Less_FloatFloat', $math('Subtract_FloatFloat', $l('Z'), $state('SSRadarPlayerZ')), $f(-1000)), 'Level' . $pin), $labelText('SSRadarHeight' . $pin, 'v'), $jump('Next' . $pin),
             ['label' => 'Level' . $pin], $labelText('SSRadarHeight' . $pin, ''), $jump('Next' . $pin),
@@ -1547,7 +1558,7 @@ function BuildRadarWidget(object $base, array $index, array $labyrinths = []): a
         'settings' => ['package' => RADAR_SETTINGS_PACKAGE, 'class' => RADAR_SETTINGS_CLASS, 'slot' => RADAR_SETTINGS_SLOT, 'userIndex' => 0, 'fields' => array_keys(RadarSettingsFields()),
             'catalogKey' => RadarSettingsCatalogKey(), 'load' => 'SSRadarLoadSettings in OnInitialized (revision unchanged)', 'save' => 'SSRadarSaveSettings after every applied change',
             'savedBy' => ['SSRadarSetSelection', 'SSRadarSetView', 'SSRadarSetHideDone', 'SSRadarSetHideLandmarks', 'SSRadarSetMenuFolded', 'SSRadarRebind', 'SSRadarResetKeys']],
-        'heightDeadbandCm' => 1000, 'pinLimit' => 24, 'candidateBudget' => RADAR_SCAN_STEPS, 'updateIntervalSeconds' => 0.1,
+        'heightDeadbandCm' => 1000, 'insideLabyrinth' => 'no height hints; the labyrinth pin within the drawn floor circle is hidden', 'pinLimit' => 24, 'candidateBudget' => RADAR_SCAN_STEPS, 'updateIntervalSeconds' => 0.1,
         'candidateIntervalSeconds' => 0.5, 'displacementInvalidationCm' => 5000, 'indexedPoints' => count($index['positions']), 'gridWidth' => $index['width'], 'gridHeight' => $index['height'],
         'functionNames' => array_keys($b->functions), 'counts' => ['request' => 'SSRadarRequestCounts(Zone)', 'left' => 'SSRadarCountLeft', 'total' => 'SSRadarCountTotal', 'zone' => 'SSRadarCountZone', 'revision' => 'SSRadarCountRevision',
             'indexedBy' => 'catalog position', 'rows' => count($countRows), 'perTickBudget' => 96, 'requestLifetimeTicks' => 40, 'hubRule' => 'Hub puzzles count only while GetAllActiveSandboxPuzzleDataOfTypeInZone lists them'], 'selectionFunction' => 'SSRadarSetSelection', 'updateFunction' => 'SSRadarUpdate', 'initiallyHidden' => true,

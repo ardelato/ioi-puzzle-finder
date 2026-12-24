@@ -11,7 +11,7 @@ require_once __DIR__ . '/filter_runtime_fixture.php';
 function BuildRadarRuntimeFixture(string $output, string $worldPath, bool $probeCreate = false, ?int $probeChecks = null): array
 {
     $base = json_decode(file_get_contents(OverlayTestDataPath('BaseJsons/WBP_LargeMap.json')), false, 512, JSON_THROW_ON_ERROR);
-    $catalog = array_intersect_key(GetOverlayTypes(), array_flip(['hiddenCube', 'hiddenRing', 'logicGrid', 'viewfinder']));
+    $catalog = array_intersect_key(GetOverlayTypes(), array_flip(['hiddenCube', 'hiddenRing', 'logicGrid', 'viewfinder', 'mirrorMaze']));
     $point = static fn(string $id, string $type, float $x, float $y, float $z = 0, bool $site = false): array => [
         'actorName' => $id, 'ptype' => $site ? 'spawnSite' : $type, 'group' => $site ? 'spawn' : 'static',
         'x' => $x, 'y' => $y, 'z' => $z, 'tags' => ['SaveStats.Type.' . $type],
@@ -21,12 +21,18 @@ function BuildRadarRuntimeFixture(string $output, string $worldPath, bool $probe
         $point('Control', 'logicGrid', 100, 0), $point('Range50', 'logicGrid', 5000, 0), $point('Range50Outside', 'logicGrid', 5000.5, 0),
         $point('Range400', 'logicGrid', 40000, 0), $point('Range400Outside', 'logicGrid', 40000.5, 0), $point('RangeWest', 'logicGrid', -40000, 0),
         $point('RangeSouth', 'logicGrid', 0, -40000), $point('RangeNorth', 'logicGrid', 0, 40000),
-        $point('Sight', 'viewfinder', 30000, 0)];
+        $point('Sight', 'viewfinder', 30000, 0),
+        // A baked labyrinth far from everything else: its own pin at its centre and a cube 15 m under its floor.
+        $point('Maze', 'mirrorMaze', -200000, -200000, 1000), $point('UnderMaze', 'hiddenCube', -199700, -200000, -500)];
+    $labyrinth = ['yaw' => 0, 'cell' => 500,
+        'boxes' => [['x' => -200000, 'y' => -200000, 'z' => 1500, 'yaw' => 0, 'ex' => 1000, 'ey' => 1000, 'ez' => 1000]],
+        'floors' => [['z' => 1000, 'walls' => array_map(static fn(int $k): array => [-201000 + $k * 250, -200500, -200750 + $k * 250, -200500, 0], range(0, 7)),
+            'cells' => [[-200000, -200000, 4]], 'marks' => [[-200250, -200250, 1]]]]];
     // Enough rings in the player's own cell that a search of them takes three calls.
     foreach (range(0, intdiv(RADAR_SCAN_STEPS * 9, 4) - 1) as $n) { $points[] = $point(sprintf('Near%04d', $n), 'hiddenRing', 1000 + $n, 0); }
     foreach (range(0, 4999) as $n) { $points[] = $point(sprintf('Far%04d', $n), 'hiddenRing', 100000 + $n, 100000); }
     $index = BuildRadarIndex($points, $catalog);
-    [$radar, $manifest] = BuildRadarWidget($base, $index);
+    [$radar, $manifest] = BuildRadarWidget($base, $index, [$labyrinth]);
     file_put_contents($output . '/radar-data.json', json_encode($index, JSON_THROW_ON_ERROR));
     file_put_contents($output . '/WBP_SSOverlayRadar.json', json_encode($radar, JSON_THROW_ON_ERROR));
     file_put_contents($output . '/radar-manifest.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR));
@@ -228,6 +234,26 @@ function BuildRadarRuntimeFixture(string $output, string $worldPath, bool $probe
     $assert($math('Not_PreBool', $get('SSRadarScanActive')), 'the search with Sightseers has ended');
     $assert($intEqual($count(), 3), 'a moved Sightseer joins the two cubes in range');
     $assert($array('Array_Contains', $get('SSRadarDisplayIndices'), $int($sight)), 'a Sightseer filed outside the range is found where its photo stands');
+    // On a labyrinth's plan the only ^ is the floor's way up: the labyrinth's own pin (nearest, slot 0) hides and
+    // the cube's pin (slot 1) carries no height hint. Above the labyrinth, with the plan off, both show as usual.
+    $pinVisible = static fn(int $pin, int $value): object => $math('EqualEqual_ByteByte', $b->method($get('SSRadarPin' . $pin), 'Widget', 'GetVisibility'), FilterExpr('ByteConst', ['Value' => $value]));
+    $code[] = RadarContext($l('Radar'), FilterCall($setSelection, [$int(OverlayTypeBit('hiddenCube') | OverlayTypeBit('mirrorMaze')), $bool(false), $bool(true)], 'FinalFunction'));
+    foreach (range(0, 5) as $unused) { $step(-199900, -200000, 2800); }
+    $assert($math('Not_PreBool', $get('SSRadarScanActive')), 'the search beside the labyrinth has ended');
+    $assert($math('Not_PreBool', $get('SSRadarMazeActive')), 'above the labyrinth its plan is off');
+    $assert($intEqual($count(), 2), 'the labyrinth pin and the cube under it are in range');
+    $assert($pinVisible(0, 3), 'above the labyrinth its own pin shows');
+    $assert($height(1, 'v'), 'above the labyrinth the cube far below carries v');
+    $step(-199900, -200000, 1100);
+    $assert($get('SSRadarMazeActive'), 'inside the labyrinth its plan is on');
+    $assert($intEqual($count(), 2), 'inside the labyrinth both points stay found');
+    $assert($pinVisible(0, 1), 'inside the labyrinth its own pin hides');
+    $assert($pinVisible(1, 3), 'inside the labyrinth another puzzle pin stays');
+    $assert($height(1, ''), 'inside the labyrinth a pin carries no height hint');
+    $assert($intEqual($get('SSRadarMazeMarksShown'), 1), 'inside the labyrinth the floor keeps its way-up marker');
+    $step(-199900, -200000, 2800);
+    $assert($pinVisible(0, 3), 'leaving the labyrinth brings its pin back');
+    $assert($height(1, 'v'), 'leaving the labyrinth brings the height hint back');
     $travel =static fn(string $n): object => $b->call('GameplayStatics', 'OpenLevel', [FilterExpr('Self'), FilterExpr('NameConst', ['Value' => '/Game/SaveStatsTests/' . $n]), $bool(true), FilterExpr('StringConst', ['Value' => '?game=/Script/Engine.GameModeBase'])]);
     if ($probeCreate) { $code = [$code[0]]; $assertions = ['probe native radar creation']; }
     if ($probeChecks !== null) { $code = array_slice($code, 0, $assertPositions[$probeChecks - 1]); $assertions = array_slice($assertions, 0, $probeChecks); }
