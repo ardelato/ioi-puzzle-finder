@@ -127,6 +127,10 @@ are on and zooms in until that floor just fits the ring from where you stand:
 | Light-blue lines | Glass walls |
 | Gold **^** | A way up (in a handmade labyrinth, a jump pad) |
 
+While the plan is drawn, the labyrinth's own pin is hidden and other puzzles'
+pins don't carry their **^** / **v** height marks, so the gold **^** is the
+only arrow on it.
+
 *Floor N of M* appears under the ring, also in labyrinths you've already
 solved. Hub labyrinths are drawn, and so are the handmade ones: the seven in
 the Vault of the Vitric, the five side labyrinths and the entry hall of the
@@ -255,7 +259,8 @@ already uses swaps the two, and **Reset** restores the defaults. The compass
 doesn't check the game's own bindings, so avoid keys you use to play.
 
 - The number under the compass is its **range**, not the distance to a puzzle.
-- **^** / **v** mark puzzles more than 10 metres above or below you.
+- **^** / **v** mark puzzles more than 10 metres above or below you (not inside a
+  Crystal Labyrinth, where **^** marks the way up).
 - Your custom map markers always appear: in range at their position, farther
   away as a cyan arrow on the rim with their distance.
 - Your return beacon always appears too, as an orange marker arrow: in range at

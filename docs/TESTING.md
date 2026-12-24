@@ -105,7 +105,10 @@ ordinary save backup before testing; no debug save or console command is needed.
   *Scurry, Hurry* quest in Shady Wildwood).
   The compass should show the current floor and *Floor N of M*, update as you
   change floors and return to normal when you leave. The lighter area should
-  match the floor you can walk on, and a hole or drop should stay dark. Walk
+  match the floor you can walk on, and a hole or drop should stay dark. With
+  Crystal Labyrinths ticked, the labyrinth's own pin should disappear while
+  you're inside, and no pin should show **^** or **v** there: on the third
+  floor and up of a Hub labyrinth, the only arrow is the gold **^**. Walk
   the Glass Temple's final labyrinth too: the lighter area should match its
   walkways and stone floors on each level.
 
