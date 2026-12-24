@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Inside a Crystal Labyrinth the compass no longer shows a stray **v** or
+  **^** in the middle of the floor plan. It was the labyrinth's own puzzle pin
+  saying it sat more than 10 metres below or above you, and it read as a way
+  down or up that wasn't there. While you're inside, that labyrinth's pin is
+  hidden and other puzzles' pins drop their **^** / **v**, so the only **^**
+  on the plan is the floor's way up. Both come back when you step out.
 - Inside a Crystal Labyrinth the compass now draws the floor itself, as a
   lighter area under the walls, so anywhere the plan stays dark is a drop.
   This replaces the reddish trap door squares. Only the way up is marked, with
